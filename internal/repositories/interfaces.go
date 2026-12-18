@@ -83,6 +83,21 @@ type AuditLogRepository interface {
 	Log(ctx context.Context, entry *AuditLogEntry) error
 }
 
+type AccountListingRepository interface {
+	Create(ctx context.Context, l *models.AccountListing) error
+	Update(ctx context.Context, l *models.AccountListing) error
+	Delete(ctx context.Context, id string) error
+	GetByID(ctx context.Context, id string) (*models.AccountListing, error)
+	GetBySlug(ctx context.Context, slug string) (*models.AccountListing, error)
+	ListPublic(ctx context.Context, search, rank string, minPrice, maxPrice int) ([]models.AccountListing, error)
+	ListAdmin(ctx context.Context, status string) ([]models.AccountListing, error)
+	Reserve(ctx context.Context, id, orderID string, until time.Time) (bool, error)
+	ReleaseReservation(ctx context.Context, id string) error
+	MarkPaidHandover(ctx context.Context, id string) error
+	MarkSold(ctx context.Context, id string, garansiUntil time.Time) error
+	MarkStatus(ctx context.Context, id, status string) error
+}
+
 type ReferralCodeRepository interface {
 	Create(ctx context.Context, code *models.ReferralCode) error
 	GetByCode(ctx context.Context, code string) (*models.ReferralCode, error)

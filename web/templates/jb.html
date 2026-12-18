@@ -1,0 +1,60 @@
+{{define "jb.html"}}<!DOCTYPE html>
+<html lang="id">
+<head>
+    <title>Jual Beli Akun Free Fire - SagaMeda</title>
+    <meta name="description" content="Beli akun Free Fire terverifikasi dari stok SagaMeda. Garansi login 3x24 jam, rekber admin.">
+    <meta property="og:title" content="Jual Beli Akun Free Fire - SagaMeda">
+    <meta property="og:description" content="Akun FF stok sendiri, terverifikasi, garansi login 3x24 jam.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://sagameda.com/jb">
+    {{template "head"}}
+</head>
+<body class="bg-dark text-white min-h-screen">
+    {{template "nav" .Nav}}
+    <main id="main-content" class="max-w-6xl mx-auto px-4 py-10">
+        <h1 class="text-3xl md:text-4xl font-bold mb-3">Jual Beli Akun <span class="text-primary">Free Fire</span></h1>
+        <p class="text-white/60 mb-2 max-w-2xl">Stok akun milik SagaMeda sendiri — sudah kami cek (login, bind, nickname, rank). Bayar via QRIS/Snap, serah terima dipandu admin (rekber) sampai kamu bisa login.</p>
+        <p class="text-white/50 text-sm mb-8">Garansi login 3×24 jam sejak konfirmasi terima. Berlaku jika bind dilepas sesuai panduan admin + video layar tanpa edit saat login pertama. Batal jika bind diubah di luar panduan, ban Garena dari tool pihak ketiga, atau tanpa rekaman login pertama.</p>
+
+        <form method="get" action="/jb" class="flex flex-wrap gap-3 mb-8" role="search">
+            <label class="sr-only" for="jbq">Cari akun</label>
+            <input id="jbq" name="q" value="{{.Query}}" placeholder="Cari judul / nickname / UID…" class="flex-1 min-w-[200px] bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-white/30 focus:border-primary focus:outline-none focus-ring">
+            <label class="sr-only" for="jbrank">Rank</label>
+            <input id="jbrank" name="rank" value="{{.Rank}}" placeholder="Rank (mis. Mythic)" class="w-44 bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-white/30 focus:border-primary focus:outline-none focus-ring">
+            <button class="bg-primary hover:bg-orange-600 text-white font-semibold px-6 py-3 rounded-lg focus-ring">Filter</button>
+        </form>
+
+        {{if .Listings}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {{range .Listings}}
+            <article class="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
+                {{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.Title}}" class="w-full h-44 object-cover" loading="lazy">{{end}}
+                <div class="p-4">
+                    <div class="flex items-start justify-between gap-3 mb-2">
+                        <h2 class="font-bold leading-snug"><a href="/jb/{{.Slug}}" class="hover:text-primary focus-ring">{{.Title}}</a></h2>
+                        {{if eq .Status "available"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-green-500/20 text-green-300 border border-green-500/30">Tersedia</span>
+                        {{else if eq .Status "reserved"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">Ter-reserve</span>
+                        {{else if eq .Status "paid_handover"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">Handover</span>
+                        {{else}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-gray-500/20 text-gray-300 border border-gray-500/30">Terjual</span>{{end}}
+                    </div>
+                    <p class="text-sm text-white/60 mb-1">{{.Nickname}} · UID {{.FFUID}} · Lv {{.Level}}</p>
+                    <p class="text-sm text-white/60 mb-3">{{if .RankPeak}}Peak: {{.RankPeak}} · {{end}}Vault {{.VaultCount}} · ♥ {{.LikedCount}}{{if .DiamondBalance}} · 💎 {{.DiamondBalance}}{{end}}</p>
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-primary">Rp {{.PriceIDR}}</span>
+                        <a href="/jb/{{.Slug}}" class="bg-primary hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-lg focus-ring">Detail</a>
+                    </div>
+                </div>
+            </article>
+            {{end}}
+        </div>
+        {{else}}
+        <div class="text-center py-16 bg-white/5 border border-white/10 rounded-xl">
+            <p class="text-white/60 mb-4">Belum ada akun JB yang tersedia saat ini.</p>
+            <a href="/order" class="text-primary hover:underline focus-ring">Top up diamond dulu →</a>
+        </div>
+        {{end}}
+    </main>
+    {{template "footer"}}
+    {{template "toast"}}
+</body>
+</html>{{end}}

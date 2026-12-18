@@ -104,6 +104,26 @@
         expired: "Order sudah melewati batas bayar.",
         cancelled: "Order sudah dibatalkan.",
     };
+    const jbStatusMessages = {
+        pending: "Pembayaran JB belum selesai. Akun ter-reserve untuk kamu selama 30 menit.",
+        paid: "Pembayaran JB diterima. Admin akan menghubungi untuk serah terima (rekber). Jangan ubah bind sebelum dipandu admin.",
+        processing: "Serah terima akun JB sedang berlangsung dengan admin. Rekam video layar tanpa edit saat pertama login.",
+        success: "Akun JB sudah diserahterimakan. Garansi login 3x24 jam berlaku sesuai syarat (lihat halaman akun).",
+        failed: "Order JB gagal. Hubungi admin untuk pengecekan/refund.",
+        expired: "Reservasi akun JB berakhir karena belum dibayar. Akun kembali tersedia.",
+        cancelled: "Order JB dibatalkan dan reservasi dilepas.",
+    };
+    function statusLabelFor(order) {
+        if (order.order_type === 'jb_account') {
+            const m = {pending:'Menunggu Pembayaran', paid:'Lunas - Menunggu Handover', processing:'Proses Handover', success:'Akun Diterima', failed:'Gagal', expired:'Reservasi Berakhir', cancelled:'Dibatalkan'};
+            return m[order.status] || order.status;
+        }
+        return statusLabels[order.status] || order.status;
+    }
+    function statusMessageFor(order) {
+        if (order.order_type === 'jb_account') return jbStatusMessages[order.status] || '';
+        return statusMessages[order.status] || '';
+    }
     const statusSteps = ['pending', 'paid', 'processing', 'success'];
 
     let refreshInterval = null;
@@ -160,7 +180,7 @@
                             <span class="font-mono text-sm text-white/60">${safeText(order.order_number || order.id.substring(0, 8))}</span>
                             <span class="px-2 py-1 rounded-full text-xs font-medium border ${badgeClass}">${safeText(label)}</span>
                         </div>
-                        <div class="text-sm text-white/70">Rp ${parseInt(order.amount_idr || 0).toLocaleString('id-ID')}</div>
+                        <div class="text-sm text-white/70">${order.order_type === 'jb_account' ? 'JB Akun FF · ' : ''}Rp ${parseInt(order.amount_idr || 0).toLocaleString('id-ID')}</div>
                         <div class="text-xs text-white/40 mt-1">${new Date(order.created_at).toLocaleString('id-ID')}</div>
                     </a>
                 `;
@@ -228,8 +248,8 @@
             const json = await res.json();
             const order = json.data || json;
             const badgeClass = statusColors[order.status] || "bg-white/10 text-white";
-            const label = statusLabels[order.status] || order.status;
-            const statusMessage = statusMessages[order.status] || '';
+            const label = statusLabelFor(order);
+            const statusMessage = statusMessageFor(order);
 
             result.classList.remove("hidden");
             const rawOrderId = String(order.id || lookupId);
@@ -255,8 +275,9 @@
                         ${renderTimeline(order.status)}
                     </div>
                     ${statusMessage ? `<div class="bg-white/5 border border-white/10 rounded-lg p-3 text-sm text-white/70 mb-4">${safeText(statusMessage)}</div>` : ''}
+                    ${order.order_type === 'jb_account' ? `<div class="mb-4"><span class="px-2 py-1 rounded text-xs bg-orange-500/20 text-orange-300 border border-orange-500/30">Jual Beli Akun Free Fire</span></div>` : ''}
                     <div class="space-y-2 text-sm border-t border-white/10 pt-4">
-                        <div class="flex justify-between"><span class="text-white/70">Game UID</span><span>${gameUid}${gameServer ? ' (' + gameServer + ')' : ''}</span></div>
+                        <div class="flex justify-between"><span class="text-white/70">${order.order_type === 'jb_account' ? 'UID Akun' : 'Game UID'}</span><span>${gameUid}${gameServer ? ' (' + gameServer + ')' : ''}</span></div>
                         <div class="flex justify-between"><span class="text-white/70">Total</span><span>Rp ${amount}</span></div>
                         <div class="flex justify-between"><span class="text-white/70">Dibuat</span><span>${safeText(createdAt)}</span></div>
                         ${paymentExpiryLabel ? `<div class="flex justify-between"><span class="text-white/70">Batas Bayar</span><span class="${paymentExpired ? 'text-red-400' : 'text-yellow-400'}">${safeText(paymentExpiryLabel)}</span></div>` : ''}

@@ -33,9 +33,15 @@ type mockPaymentService struct {
 	checkTransactionErr    error
 	recentOrdersResult     []models.Order
 	recentOrdersErr        error
+	updateStatusCalls      int
+	lastStatus             string
+	createOrderCalls       int
+	createdOrder           *models.Order
 }
 
 func (m *mockPaymentService) CreateOrder(ctx context.Context, order *models.Order) error {
+	m.createOrderCalls++
+	m.createdOrder = order
 	return m.createOrderErr
 }
 
@@ -44,6 +50,8 @@ func (m *mockPaymentService) GetOrder(ctx context.Context, orderID string) (*mod
 }
 
 func (m *mockPaymentService) UpdateOrderStatus(ctx context.Context, orderID, status string) error {
+	m.updateStatusCalls++
+	m.lastStatus = status
 	return m.updateOrderStatusErr
 }
 
@@ -117,6 +125,7 @@ type mockTopupService struct {
 	listAllProductsResult  []models.Product
 	listAllProductsErr     error
 	processOrderErr        error
+	processOrderCalls      int
 }
 
 func (m *mockTopupService) GetProduct(ctx context.Context, id string) (*models.Product, error) {
@@ -136,6 +145,7 @@ func (m *mockTopupService) ListAllProducts(ctx context.Context) ([]models.Produc
 }
 
 func (m *mockTopupService) ProcessOrder(ctx context.Context, orderID string) error {
+	m.processOrderCalls++
 	return m.processOrderErr
 }
 
@@ -168,10 +178,14 @@ func (m *mockTopupService) IncrementProductStock(ctx context.Context, productID 
 }
 
 type mockNotifyService struct {
-	sendOrderConfirmationErr error
-	sendTopupSuccessErr      error
-	sendTopupFailureErr      error
-	sendNotificationErr      error
+	sendOrderConfirmationErr    error
+	sendTopupSuccessErr         error
+	sendTopupFailureErr         error
+	sendNotificationErr         error
+	sendJBPaidCalls             int
+	sendJBConfirmCalls          int
+	sendTopupSuccessCalls       int
+	sendTopupFailureCalls       int
 }
 
 func (m *mockNotifyService) SendOrderConfirmation(ctx context.Context, order *models.Order, product *models.Product, phone, qrisURL string) error {
@@ -179,14 +193,26 @@ func (m *mockNotifyService) SendOrderConfirmation(ctx context.Context, order *mo
 }
 
 func (m *mockNotifyService) SendTopupSuccess(ctx context.Context, order *models.Order, product *models.Product, phone, serialNumber string) error {
+	m.sendTopupSuccessCalls++
 	return m.sendTopupSuccessErr
 }
 
 func (m *mockNotifyService) SendTopupFailure(ctx context.Context, order *models.Order, product *models.Product, phone string) error {
+	m.sendTopupFailureCalls++
 	return m.sendTopupFailureErr
 }
 
 func (m *mockNotifyService) SendNotification(phone, message string) error {
+	return m.sendNotificationErr
+}
+
+func (m *mockNotifyService) SendJBOrderConfirmation(ctx context.Context, order *models.Order, listing *models.AccountListing, phone, payURL string) error {
+	m.sendJBConfirmCalls++
+	return m.sendNotificationErr
+}
+
+func (m *mockNotifyService) SendJBPaid(ctx context.Context, order *models.Order, listing *models.AccountListing, phone string) error {
+	m.sendJBPaidCalls++
 	return m.sendNotificationErr
 }
 

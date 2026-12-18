@@ -33,6 +33,7 @@ type AdminHandler struct {
 	orderRepo           repositories.OrderRepository
 	blockedIdentityRepo repositories.BlockedIdentityRepository
 	referralCodeRepo    repositories.ReferralCodeRepository
+	listingRepo         repositories.AccountListingRepository
 	auditRepo           repositories.AuditLogRepository
 	cache               *cache.Cache
 	retrySvc            *services.WebhookRetryService
@@ -41,7 +42,7 @@ type AdminHandler struct {
 	logger              *slog.Logger
 }
 
-func NewAdminHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, productRepo repositories.ProductRepository, webhookRepo repositories.WebhookRepository, orderRepo repositories.OrderRepository, blockedIdentityRepo repositories.BlockedIdentityRepository, referralCodeRepo repositories.ReferralCodeRepository, auditRepo repositories.AuditLogRepository, cache *cache.Cache, retrySvc *services.WebhookRetryService, adminPass string, pool *pgxpool.Pool, logger *slog.Logger) *AdminHandler {
+func NewAdminHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, productRepo repositories.ProductRepository, webhookRepo repositories.WebhookRepository, orderRepo repositories.OrderRepository, blockedIdentityRepo repositories.BlockedIdentityRepository, referralCodeRepo repositories.ReferralCodeRepository, listingRepo repositories.AccountListingRepository, auditRepo repositories.AuditLogRepository, cache *cache.Cache, retrySvc *services.WebhookRetryService, adminPass string, pool *pgxpool.Pool, logger *slog.Logger) *AdminHandler {
 	return &AdminHandler{
 		paymentSvc:          paymentSvc,
 		topupSvc:            topupSvc,
@@ -51,6 +52,7 @@ func NewAdminHandler(paymentSvc services.PaymentServiceInterface, topupSvc servi
 		orderRepo:           orderRepo,
 		blockedIdentityRepo: blockedIdentityRepo,
 		referralCodeRepo:    referralCodeRepo,
+		listingRepo:         listingRepo,
 		auditRepo:           auditRepo,
 		cache:               cache,
 		retrySvc:            retrySvc,
@@ -97,6 +99,10 @@ func (h *AdminHandler) ProcessOrder(w http.ResponseWriter, r *http.Request) {
 	order, err := h.paymentSvc.GetOrder(r.Context(), req.OrderID)
 	if err != nil {
 		apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if order.OrderType == constants.OrderTypeJBAccount {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("order_type", "JB account orders use handover flow, not topup processing"), middleware.GetRequestID(r.Context()))
 		return
 	}
 
@@ -153,6 +159,10 @@ func (h *AdminHandler) RetryOrder(w http.ResponseWriter, r *http.Request) {
 	order, err := h.paymentSvc.GetOrder(r.Context(), req.OrderID)
 	if err != nil {
 		apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if order.OrderType == constants.OrderTypeJBAccount {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("order_type", "JB account orders use handover flow, not topup retry"), middleware.GetRequestID(r.Context()))
 		return
 	}
 

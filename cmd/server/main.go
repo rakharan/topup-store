@@ -124,12 +124,14 @@ func main() {
 
 	blockedIdentityRepo := repositories.NewBlockedIdentityRepository(pool)
 	referralCodeRepo := repositories.NewReferralCodeRepository(pool)
-	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, cfg.WhatsappNumber, cfg.AdminPassword, cfg.AdminPath, cfg.MidtransClientKey, cfg.MidtransIsProd, cfg.MidtransIsProd, cfg.AnnouncementText, cfg.AnnouncementLevel, logger)
-	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, pool, rootCtx, logger)
+	listingRepo := repositories.NewAccountListingRepository(pool)
+	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, listingRepo, cfg.WhatsappNumber, cfg.AdminPassword, cfg.AdminPath, cfg.MidtransClientKey, cfg.MidtransIsProd, cfg.MidtransIsProd, cfg.AnnouncementText, cfg.AnnouncementLevel, logger)
+	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, listingRepo, pool, rootCtx, logger)
+	jbOrders := handlers.NewJBOrderHandler(paymentSvc, notifySvc, listingRepo, blockedIdentityRepo, pool, rootCtx, logger)
 	products := handlers.NewProductHandler(topupSvc, cacheStore, logger)
-	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, webhookRepo, cfg.MidtransServerKey, cfg.DigiflazzUsername, cfg.DigiflazzAPIKey, cfg.DigiflazzWebhookSecret, rootCtx, logger)
+	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, listingRepo, webhookRepo, cfg.MidtransServerKey, cfg.DigiflazzUsername, cfg.DigiflazzAPIKey, cfg.DigiflazzWebhookSecret, rootCtx, logger)
 	auditRepo := repositories.NewAuditLogRepository(pool)
-	admin := handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, auditRepo, cacheStore, retrySvc, cfg.AdminPassword, pool, logger)
+	admin := handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, listingRepo, auditRepo, cacheStore, retrySvc, cfg.AdminPassword, pool, logger)
 	csrfStore := middleware.NewCSRFStore(pool)
 	csrfMW := middleware.CSRFMiddleware(csrfStore)
 
@@ -162,6 +164,8 @@ func main() {
 	r.Get("/status", pages.Status)
 	r.Get("/terms", pages.Terms)
 	r.Get("/refund", pages.Refund)
+	r.With(csrfMW).Get("/jb", pages.JBCatalog)
+	r.With(csrfMW).Get("/jb/{slug}", pages.JBDetail)
 	r.With(csrfMW).Route(cfg.AdminPath, func(r chi.Router) {
 		r.Get("/", pages.Admin)
 		r.Post("/", pages.Admin)
@@ -190,6 +194,9 @@ func main() {
 		r.With(csrfMW).Post("/orders/{id}/cancel", orders.CancelOrder)
 		r.Get("/products", products.ListProducts)
 		r.Get("/products/{id}", products.GetProduct)
+		r.Get("/jb-accounts", jbOrders.ListPublicAccounts)
+		r.Get("/jb-accounts/{slug}", jbOrders.GetPublicAccount)
+		r.With(orderRateLimiter.Middleware, csrfMW).Post("/account-orders", jbOrders.CreateAccountOrder)
 	})
 
 	webhookRateLimiter := middleware.NewRateLimiter(60, time.Minute)
@@ -247,6 +254,18 @@ func main() {
 		r.Post("/", admin.CreateReferralCode)
 		r.Delete("/{id}", admin.DeleteReferralCode)
 	})
+	r.Route(cfg.AdminPath+"/jb-listings", func(r chi.Router) {
+		r.Use(middleware.AdminAuth(cfg.AdminPassword))
+		r.Use(adminRateLimiter.Middleware)
+		r.Use(csrfMW)
+		r.Get("/", admin.ListAccountListings)
+		r.Post("/", admin.CreateAccountListing)
+		r.Put("/{id}", admin.UpdateAccountListing)
+		r.Delete("/{id}", admin.DeleteAccountListing)
+		r.Post("/confirm-handover", admin.JBConfirmHandover)
+		r.Put("/{id}/dispute", admin.JBDispute)
+	})
+
 	r.Route(cfg.AdminPath+"/referral-points", func(r chi.Router) {
 		r.Use(middleware.AdminAuth(cfg.AdminPassword))
 		r.Use(adminRateLimiter.Middleware)
@@ -269,7 +288,7 @@ func main() {
 				logger.Error("order expiry ticker panicked", slog.Any("panic", r))
 			}
 		}()
-		startOrderExpiryTickerWithNotify(shutdownCtx, paymentSvc, orderRepo, topupSvc, notifySvc, logger)
+		startOrderExpiryTickerWithNotify(shutdownCtx, paymentSvc, orderRepo, topupSvc, notifySvc, listingRepo, logger)
 	}()
 	go func() {
 		defer func() {
@@ -285,7 +304,7 @@ func main() {
 				logger.Error("midtrans poller panicked", slog.Any("panic", r))
 			}
 		}()
-		startMidtransPoller(shutdownCtx, paymentSvc, topupSvc, notifySvc, orderRepo, logger)
+		startMidtransPoller(shutdownCtx, paymentSvc, topupSvc, notifySvc, orderRepo, listingRepo, logger)
 	}()
 	go func() {
 		defer func() {
@@ -419,7 +438,7 @@ func readyHandler(pool *pgxpool.Pool, cache cacheChecker, cfg *config.Config) ht
 	}
 }
 
-func startOrderExpiryTickerWithNotify(ctx context.Context, paymentSvc services.PaymentServiceInterface, orderRepo repositories.OrderRepository, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, logger *slog.Logger) {
+func startOrderExpiryTickerWithNotify(ctx context.Context, paymentSvc services.PaymentServiceInterface, orderRepo repositories.OrderRepository, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, listingRepo repositories.AccountListingRepository, logger *slog.Logger) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
@@ -443,6 +462,9 @@ func startOrderExpiryTickerWithNotify(ctx context.Context, paymentSvc services.P
 					sem <- struct{}{}
 					go func(order models.Order) {
 						defer func() { <-sem }()
+						if order.OrderType == constants.OrderTypeJBAccount && listingRepo != nil && order.ListingID != "" {
+							_ = listingRepo.ReleaseReservation(ctx, order.ListingID)
+						}
 						if order.StockReserved {
 							if err := topupSvc.IncrementProductStock(ctx, order.ProductID); err != nil {
 								logger.Warn("order expiry ticker: failed to restore stock", slog.String("order_id", order.ID), slog.String("product_id", order.ProductID), slog.String("error", err.Error()))
@@ -582,7 +604,7 @@ func startDigiflazzPoller(ctx context.Context, orderRepo repositories.OrderRepos
 	}
 }
 
-func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentServiceInterface, topupSvc *services.TopupService, notifySvc services.NotifyServiceInterface, orderRepo repositories.OrderRepository, logger *slog.Logger) {
+func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentServiceInterface, topupSvc *services.TopupService, notifySvc services.NotifyServiceInterface, orderRepo repositories.OrderRepository, listingRepo repositories.AccountListingRepository, logger *slog.Logger) {
 	ticker := time.NewTicker(3 * time.Minute)
 	defer ticker.Stop()
 
@@ -628,7 +650,12 @@ func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentService
 						}
 						paymentSvc.RecordStatusChange(ctx, order.ID, order.Status, constants.StatusPaid, "midtrans poller")
 						logger.Info("midtrans poller: order marked as paid", slog.String("order_id", order.ID))
-						if err := topupSvc.ProcessOrder(ctx, order.ID); err != nil {
+						if order.OrderType == constants.OrderTypeJBAccount {
+							if listingRepo != nil && order.ListingID != "" {
+								_ = listingRepo.MarkPaidHandover(ctx, order.ListingID)
+							}
+							logger.Info("midtrans poller: jb paid, awaiting handover", slog.String("order_id", order.ID))
+						} else if err := topupSvc.ProcessOrder(ctx, order.ID); err != nil {
 							logger.Error("midtrans poller: failed to process order", slog.String("order_id", order.ID), slog.String("error", err.Error()))
 						}
 					case "expire", "cancel", "deny":
@@ -644,6 +671,9 @@ func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentService
 							return
 						}
 						paymentSvc.RecordStatusChange(ctx, order.ID, order.Status, newStatus, "midtrans poller")
+						if order.OrderType == constants.OrderTypeJBAccount && listingRepo != nil && order.ListingID != "" {
+							_ = listingRepo.ReleaseReservation(ctx, order.ListingID)
+						}
 						logger.Info("midtrans poller: order marked as "+newStatus, slog.String("order_id", order.ID))
 					case "pending":
 						logger.Info("midtrans poller: order still pending", slog.String("order_id", order.ID))

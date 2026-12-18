@@ -25,6 +25,8 @@ type Product struct {
 type Order struct {
 	ID              string    `json:"id"`
 	OrderNumber     string    `json:"order_number"`
+	OrderType       string    `json:"order_type"`
+	ListingID       string    `json:"listing_id,omitempty"`
 	ProductID       string    `json:"product_id"`
 	UserPhone       string    `json:"user_phone"`
 	GameUID         string    `json:"game_uid"`
@@ -113,4 +115,81 @@ type ReferralPointBalance struct {
 	OwnerPhone string     `json:"owner_phone"`
 	Points     int        `json:"points"`
 	LastEarned *time.Time `json:"last_earned,omitempty"`
+}
+
+// AccountListing is JB Free Fire inventory. Private fields (purchase price,
+// supplier, handover_ref) must never be serialized in public API responses;
+// public handlers use PublicListing below.
+type AccountListing struct {
+	ID                string     `json:"id"`
+	Game              string     `json:"game"`
+	Slug              string     `json:"slug"`
+	Title             string     `json:"title"`
+	FFUID             string     `json:"ff_uid"`
+	Nickname          string     `json:"nickname"`
+	Level             int        `json:"level"`
+	RankCurrent       string     `json:"rank_current"`
+	RankPeak          string     `json:"rank_peak"`
+	LikedCount        int        `json:"liked_count"`
+	VaultCount        int        `json:"vault_count"`
+	DiamondBalance    int        `json:"diamond_balance"`
+	EvoGuns           []string   `json:"evo_guns"`
+	RareBundles       []string   `json:"rare_bundles"`
+	BindSummary       []string   `json:"bind_summary"`
+	Description       string     `json:"description"`
+	CoverURL          string     `json:"cover_url"`
+	Gallery           []string   `json:"gallery"`
+	PriceIDR          int        `json:"price_idr"`
+	CompareAtIDR      int        `json:"compare_at_idr"`
+	Status            string     `json:"status"`
+	ReservedOrderID   *string    `json:"reserved_order_id,omitempty"`
+	ReservedUntil     *time.Time `json:"reserved_until,omitempty"`
+	PurchasePriceIDR  int        `json:"purchase_price_idr"`
+	SupplierName      string     `json:"supplier_name"`
+	SupplierPhone     string     `json:"supplier_phone"`
+	SourceNote        string     `json:"source_note"`
+	HandoverRef       string     `json:"handover_ref"`
+	GaransiUntil      *time.Time `json:"garansi_until,omitempty"`
+	SoldAt            *time.Time `json:"sold_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+// PublicAccountListing is the buyer-visible projection: no cost, supplier
+// contact, vault pointer, or reservation internals.
+type PublicAccountListing struct {
+	ID             string   `json:"id"`
+	Game           string   `json:"game"`
+	Slug           string   `json:"slug"`
+	Title          string   `json:"title"`
+	FFUID          string   `json:"ff_uid"`
+	Nickname       string   `json:"nickname"`
+	Level          int      `json:"level"`
+	RankCurrent    string   `json:"rank_current"`
+	RankPeak       string   `json:"rank_peak"`
+	LikedCount     int      `json:"liked_count"`
+	VaultCount     int      `json:"vault_count"`
+	DiamondBalance int      `json:"diamond_balance"`
+	EvoGuns        []string `json:"evo_guns"`
+	RareBundles    []string `json:"rare_bundles"`
+	BindSummary    []string `json:"bind_summary"`
+	Description    string   `json:"description"`
+	CoverURL       string   `json:"cover_url"`
+	Gallery        []string `json:"gallery"`
+	PriceIDR       int      `json:"price_idr"`
+	CompareAtIDR   int      `json:"compare_at_idr"`
+	Status         string   `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func (l *AccountListing) Public() PublicAccountListing {
+	return PublicAccountListing{
+		ID: l.ID, Game: l.Game, Slug: l.Slug, Title: l.Title, FFUID: l.FFUID,
+		Nickname: l.Nickname, Level: l.Level, RankCurrent: l.RankCurrent,
+		RankPeak: l.RankPeak, LikedCount: l.LikedCount, VaultCount: l.VaultCount,
+		DiamondBalance: l.DiamondBalance, EvoGuns: l.EvoGuns, RareBundles: l.RareBundles,
+		BindSummary: l.BindSummary, Description: l.Description, CoverURL: l.CoverURL,
+		Gallery: l.Gallery, PriceIDR: l.PriceIDR, CompareAtIDR: l.CompareAtIDR,
+		Status: l.Status, CreatedAt: l.CreatedAt,
+	}
 }

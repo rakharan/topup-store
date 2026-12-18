@@ -9,6 +9,7 @@
         <div class="hidden md:flex gap-6 items-center">
             <a href="/" class="{{if eq .ActivePage "home"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">Home</a>
             <a href="/order" class="{{if eq .ActivePage "order"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">Order</a>
+            <a href="/jb" class="{{if eq .ActivePage "jb"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">JB Akun FF</a>
             <a href="/status" class="{{if eq .ActivePage "status"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">Cek Order</a>
             <a href="/terms" class="{{if eq .ActivePage "terms"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">Syarat</a>
             <a href="/refund" class="{{if eq .ActivePage "refund"}}text-primary font-medium{{else}}hover:text-primary transition{{end}} focus-ring">Refund</a>
@@ -23,6 +24,7 @@
     <div id="mobileMenu" class="hidden md:hidden border-t px-4 py-3 space-y-3 backdrop-blur z-40 relative" role="menu" style="background-color: var(--bg-nav); border-color: var(--border-color);">
         <a href="/" class="block {{if eq .ActivePage "home"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">Home</a>
         <a href="/order" class="block {{if eq .ActivePage "order"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">Order</a>
+        <a href="/jb" class="block {{if eq .ActivePage "jb"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">JB Akun FF</a>
         <a href="/status" class="block {{if eq .ActivePage "status"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">Cek Order</a>
         <a href="/terms" class="block {{if eq .ActivePage "terms"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">Syarat & Ketentuan</a>
         <a href="/refund" class="block {{if eq .ActivePage "refund"}}text-primary font-medium{{else}}hover:text-primary transition{{end}}" role="menuitem">Kebijakan Refund</a>

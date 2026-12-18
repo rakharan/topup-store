@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ type mockOrderRepo struct {
 	updateStatusErr       error
 	updateStatusIfOk      bool
 	updateStatusIfErr     error
+	updateStatusIfCalls int
 	updateSerialNumberErr error
 }
 
@@ -44,6 +46,7 @@ func (m *mockOrderRepo) UpdateStatus(ctx context.Context, id, status string) err
 }
 
 func (m *mockOrderRepo) UpdateStatusIf(ctx context.Context, id, newStatus, expectedStatus string) (bool, error) {
+	m.updateStatusIfCalls++
 	return m.updateStatusIfOk, m.updateStatusIfErr
 }
 
@@ -206,6 +209,24 @@ func TestTopupService_ProcessOrder_NotPaid(t *testing.T) {
 	err := svc.ProcessOrder(context.Background(), "order-1")
 	if err == nil {
 		t.Error("expected error for non-paid order")
+	}
+}
+
+func TestTopupService_ProcessOrder_JBGuard(t *testing.T) {
+	or := &mockOrderRepo{
+		getByIDResult:    &models.Order{ID: "jb-1", OrderType: constants.OrderTypeJBAccount, Status: constants.StatusPaid, ListingID: "listing-1"},
+		updateStatusIfOk: true,
+	}
+	svc := NewTopupService(or, &mockProductRepo{}, "user", "key", "https://api.example.com", true, nil)
+	err := svc.ProcessOrder(context.Background(), "jb-1")
+	if err == nil {
+		t.Fatal("expected error for JB order")
+	}
+	if !strings.Contains(err.Error(), "jb_account") {
+		t.Errorf("error should mention jb_account: %v", err)
+	}
+	if or.updateStatusIfCalls != 0 {
+		t.Errorf("JB guard must fire before any status transition, UpdateStatusIf calls=%d", or.updateStatusIfCalls)
 	}
 }
 

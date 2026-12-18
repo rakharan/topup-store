@@ -81,6 +81,7 @@ type PageHandler struct {
 	topupSvc          services.TopupServiceInterface
 	paymentSvc        services.PaymentServiceInterface
 	notifySvc         services.NotifyServiceInterface
+	listingRepo       repositories.AccountListingRepository
 	templates         *template.Template
 	waNumber          string
 	adminPass         string
@@ -102,7 +103,7 @@ type adminOrderView struct {
 	NetProfitIDR   int
 }
 
-func NewPageHandler(orderRepo repositories.OrderRepository, topupSvc services.TopupServiceInterface, paymentSvc services.PaymentServiceInterface, notifySvc services.NotifyServiceInterface, waNumber, adminPass, adminPath, midtransClientKey string, midtransIsProd, cookieSecure bool, announcementText, announcementLevel string, logger *slog.Logger) *PageHandler {
+func NewPageHandler(orderRepo repositories.OrderRepository, topupSvc services.TopupServiceInterface, paymentSvc services.PaymentServiceInterface, notifySvc services.NotifyServiceInterface, listingRepo repositories.AccountListingRepository, waNumber, adminPass, adminPath, midtransClientKey string, midtransIsProd, cookieSecure bool, announcementText, announcementLevel string, logger *slog.Logger) *PageHandler {
 	templates, err := parseTemplates()
 	if err != nil {
 		logger.Error("Failed to parse templates", slog.String("error", err.Error()))
@@ -113,6 +114,7 @@ func NewPageHandler(orderRepo repositories.OrderRepository, topupSvc services.To
 		topupSvc:          topupSvc,
 		paymentSvc:        paymentSvc,
 		notifySvc:         notifySvc,
+		listingRepo:       listingRepo,
 		templates:         templates,
 		waNumber:          waNumber,
 		adminPass:         adminPass,
@@ -283,6 +285,24 @@ func (h *PageHandler) Admin(w http.ResponseWriter, r *http.Request) {
 	adminOrders := make([]adminOrderView, 0, len(orders))
 	products := make(map[string]*models.Product)
 	for _, order := range orders {
+		if order.OrderType == "jb_account" {
+			// JB: cost is inventory purchase price, never Digiflazz product cost.
+			productName := "JB Account"
+			cost := 0
+			if h.listingRepo != nil && order.ListingID != "" {
+				if listing, ferr := h.listingRepo.GetByID(r.Context(), order.ListingID); ferr == nil && listing != nil {
+					productName = listing.Title
+					cost = listing.PurchasePriceIDR
+				}
+			}
+			midtransFee := midtransFeeIDR(order.AmountIDR)
+			adminOrders = append(adminOrders, adminOrderView{
+				Order: order, ProductName: productName, ProductGame: "free_fire",
+				CostPriceIDR: cost, MidtransFeeIDR: midtransFee,
+				NetProfitIDR: order.AmountIDR - cost - midtransFee,
+			})
+			continue
+		}
 		product, ok := products[order.ProductID]
 		if !ok {
 			fetched, err := h.topupSvc.GetProduct(r.Context(), order.ProductID)
@@ -314,6 +334,56 @@ func (h *PageHandler) Admin(w http.ResponseWriter, r *http.Request) {
 	data["Orders"] = adminOrders
 	if err := h.templates.ExecuteTemplate(w, "admin.html", data); err != nil {
 		h.logger.Error("template error (admin.html)", slog.String("error", err.Error()))
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (h *PageHandler) JBCatalog(w http.ResponseWriter, r *http.Request) {
+	listings := []models.PublicAccountListing{}
+	if h.listingRepo != nil {
+		list, err := h.listingRepo.ListPublic(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("rank"), 0, 0)
+		if err != nil {
+			h.logger.Warn("jb catalog: list failed", slog.String("error", err.Error()))
+		} else {
+			for i := range list {
+				listings = append(listings, list[i].Public())
+			}
+		}
+	}
+	if err := h.templates.ExecuteTemplate(w, "jb.html", map[string]any{
+		"Listings":   listings,
+		"Query":      r.URL.Query().Get("q"),
+		"Rank":       r.URL.Query().Get("rank"),
+		"CSRFToken":  middleware.GetCSRFToken(r.Context()),
+		"Nav":        h.navData("jb"),
+	}); err != nil {
+		h.logger.Error("template error (jb.html)", slog.String("error", err.Error()))
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (h *PageHandler) JBDetail(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	var listing *models.AccountListing
+	if h.listingRepo != nil {
+		l, err := h.listingRepo.GetBySlug(r.Context(), slug)
+		if err != nil || l == nil || l.Status == "withdrawn" {
+			h.NotFound(w, r)
+			return
+		}
+		listing = l
+	}
+	if listing == nil {
+		h.NotFound(w, r)
+		return
+	}
+	if err := h.templates.ExecuteTemplate(w, "jb-detail.html", map[string]any{
+		"Listing":  listing.Public(),
+		"Garansi":  "Garansi login 3x24 jam sejak konfirmasi serah terima. Berlaku hanya jika pembeli memverifikasi pelepasan bind sesuai panduan admin dan merekam video layar tanpa edit saat pertama login. Garansi batal jika bind diubah di luar panduan admin, akun terkena ban Garena akibat tool pihak ketiga, atau tidak ada rekaman login pertama.",
+		"CSRFToken": middleware.GetCSRFToken(r.Context()),
+		"Nav":      h.navData("jb"),
+	}); err != nil {
+		h.logger.Error("template error (jb-detail.html)", slog.String("error", err.Error()))
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 	}
 }

@@ -29,18 +29,20 @@ type OrderHandler struct {
 	notifySvc           services.NotifyServiceInterface
 	blockedIdentityRepo repositories.BlockedIdentityRepository
 	referralCodeRepo    repositories.ReferralCodeRepository
+	listingRepo         repositories.AccountListingRepository
 	pool                *pgxpool.Pool
 	rootCtx             context.Context
 	logger              *slog.Logger
 }
 
-func NewOrderHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, blockedIdentityRepo repositories.BlockedIdentityRepository, referralCodeRepo repositories.ReferralCodeRepository, pool *pgxpool.Pool, rootCtx context.Context, logger *slog.Logger) *OrderHandler {
+func NewOrderHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, blockedIdentityRepo repositories.BlockedIdentityRepository, referralCodeRepo repositories.ReferralCodeRepository, listingRepo repositories.AccountListingRepository, pool *pgxpool.Pool, rootCtx context.Context, logger *slog.Logger) *OrderHandler {
 	return &OrderHandler{
 		paymentSvc:          paymentSvc,
 		topupSvc:            topupSvc,
 		notifySvc:           notifySvc,
 		blockedIdentityRepo: blockedIdentityRepo,
 		referralCodeRepo:    referralCodeRepo,
+		listingRepo:         listingRepo,
 		pool:                pool,
 		rootCtx:             rootCtx,
 		logger:              logger,
@@ -280,6 +282,8 @@ func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 	response := map[string]any{
 		"id":                 order.ID,
 		"order_number":       order.OrderNumber,
+		"order_type":         order.OrderType,
+		"listing_id":         order.ListingID,
 		"product_id":         order.ProductID,
 		"user_phone":         order.UserPhone,
 		"game_uid":           order.GameUID,
@@ -496,6 +500,11 @@ func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if order.OrderType == constants.OrderTypeJBAccount && h.listingRepo != nil && order.ListingID != "" {
+		if err := h.listingRepo.ReleaseReservation(r.Context(), order.ListingID); err != nil {
+			h.logger.Warn("cancel order: failed to release JB reservation", slog.String("order_id", id), slog.String("listing_id", order.ListingID), slog.String("error", err.Error()))
+		}
+	}
 	if order.StockReserved && h.topupSvc != nil {
 		if err := h.topupSvc.IncrementProductStock(r.Context(), order.ProductID); err != nil {
 			h.logger.Warn("cancel order: failed to restore stock", slog.String("order_id", id), slog.String("product_id", order.ProductID), slog.String("error", err.Error()))
@@ -540,6 +549,11 @@ func (h *OrderHandler) expirePendingOrderIfNeeded(ctx context.Context, order *mo
 		return
 	}
 
+	if order.OrderType == constants.OrderTypeJBAccount && h.listingRepo != nil && order.ListingID != "" {
+		if err := h.listingRepo.ReleaseReservation(ctx, order.ListingID); err != nil {
+			h.logger.Warn("get order: failed to release JB reservation for expired order", slog.String("order_id", order.ID), slog.String("listing_id", order.ListingID), slog.String("error", err.Error()))
+		}
+	}
 	if order.StockReserved {
 		if err := h.topupSvc.IncrementProductStock(ctx, order.ProductID); err != nil {
 			h.logger.Warn("get order: failed to restore stock for expired order", slog.String("order_id", order.ID), slog.String("product_id", order.ProductID), slog.String("error", err.Error()))

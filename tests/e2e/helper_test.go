@@ -92,11 +92,12 @@ func SetupTestServer(t testing.TB) *TestServer {
 
 	blockedIdentityRepo := repositories.NewBlockedIdentityRepository(pool)
 	referralCodeRepo := repositories.NewReferralCodeRepository(pool)
-	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, pool, ctx, logger)
+	listingRepo := repositories.NewAccountListingRepository(pool)
+	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, listingRepo, pool, ctx, logger)
 	products := handlers.NewProductHandler(topupSvc, cacheStore, logger)
-	_ = handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, nil, cacheStore, webhookRetrySvc, "test-admin-pass", pool, logger)
-	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, webhookRepo, "", "", "", "", ctx, logger)
-	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, "", "test-admin-pass", "/admin", "", false, false, "", "info", logger)
+	_ = handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, listingRepo, nil, cacheStore, webhookRetrySvc, "test-admin-pass", pool, logger)
+	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, listingRepo, webhookRepo, "", "", "", "", ctx, logger)
+	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, listingRepo, "", "test-admin-pass", "/admin", "", false, false, "", "info", logger)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)

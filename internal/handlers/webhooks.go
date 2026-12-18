@@ -27,6 +27,7 @@ type WebhookHandler struct {
 	paymentSvc             services.PaymentServiceInterface
 	topupSvc               services.TopupServiceInterface
 	notifySvc              services.NotifyServiceInterface
+	listingRepo            repositories.AccountListingRepository
 	webhookRepo            repositories.WebhookRepository
 	midtransKey            string
 	digiflazzUser          string
@@ -36,11 +37,12 @@ type WebhookHandler struct {
 	logger                 *slog.Logger
 }
 
-func NewWebhookHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, webhookRepo repositories.WebhookRepository, midtransKey, digiflazzUser, digiflazzAPIKey, digiflazzWebhookSecret string, rootCtx context.Context, logger *slog.Logger) *WebhookHandler {
+func NewWebhookHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, listingRepo repositories.AccountListingRepository, webhookRepo repositories.WebhookRepository, midtransKey, digiflazzUser, digiflazzAPIKey, digiflazzWebhookSecret string, rootCtx context.Context, logger *slog.Logger) *WebhookHandler {
 	return &WebhookHandler{
 		paymentSvc:             paymentSvc,
 		topupSvc:               topupSvc,
 		notifySvc:              notifySvc,
+		listingRepo:            listingRepo,
 		webhookRepo:            webhookRepo,
 		midtransKey:            midtransKey,
 		digiflazzUser:          digiflazzUser,
@@ -147,7 +149,32 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("midtrans webhook: failed to mark processed", slog.String("error", err.Error()))
 	}
 
-	if newStatus == constants.StatusPaid {
+	if newStatus == constants.StatusPaid && order.OrderType == constants.OrderTypeJBAccount {
+		// JB: payment received -> listing awaits admin handover. Never Digiflazz.
+		if h.listingRepo != nil && order.ListingID != "" {
+			if err := h.listingRepo.MarkPaidHandover(r.Context(), order.ListingID); err != nil {
+				h.logger.Error("jb paid: mark handover failed", slog.String("error", err.Error()))
+			}
+		}
+		orderCopy := *order
+		go func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					h.logger.Error("jb paid notify panicked", slog.Any("panic", rec))
+				}
+			}()
+			ctx, cancel := context.WithTimeout(h.rootCtx, 30*time.Second)
+			defer cancel()
+			if h.listingRepo != nil && orderCopy.ListingID != "" {
+				if listing, err := h.listingRepo.GetByID(ctx, orderCopy.ListingID); err == nil && listing != nil {
+					if err := h.notifySvc.SendJBPaid(ctx, &orderCopy, listing, orderCopy.UserPhone); err != nil {
+						h.logger.Error("jb paid notify failed", slog.String("error", err.Error()))
+					}
+				}
+			}
+		}()
+		h.logger.Info("jb order paid, awaiting handover", slog.String("order_id", order.ID), slog.String("listing_id", order.ListingID))
+	} else if newStatus == constants.StatusPaid {
 		orderCopy := *order
 		go func() {
 			defer func() {
@@ -163,6 +190,13 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 			}
 			h.logger.Info("topup processed successfully", slog.String("order_id", orderCopy.ID), slog.String("order_number", orderCopy.OrderNumber))
 		}()
+	}
+
+	// JB unpaid terminal states release the reservation.
+	if order.OrderType == constants.OrderTypeJBAccount && (newStatus == constants.StatusFailed || newStatus == constants.StatusExpired) {
+		if h.listingRepo != nil && order.ListingID != "" {
+			_ = h.listingRepo.ReleaseReservation(r.Context(), order.ListingID)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -282,6 +316,14 @@ func (h *WebhookHandler) Digiflazz(w http.ResponseWriter, r *http.Request) {
 		h.logger.Warn("digiflazz webhook: order not found, skipping",
 			slog.String("ref_id", refID),
 		)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	// JB orders never reach Digiflazz; ignore any stray supplier callback for them.
+	if order.OrderType == constants.OrderTypeJBAccount {
+		h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "skipped", "jb account order")
+		h.logger.Warn("digiflazz webhook: jb account order, skipping", slog.String("order_id", order.ID))
 		w.WriteHeader(http.StatusOK)
 		return
 	}

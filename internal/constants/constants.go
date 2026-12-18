@@ -28,6 +28,20 @@ const (
 )
 
 const (
+	OrderTypeTopup    = "topup"
+	OrderTypeJBAccount = "jb_account"
+)
+
+const (
+	ListingAvailable     = "available"
+	ListingReserved      = "reserved"
+	ListingPaidHandover  = "paid_handover"
+	ListingSold          = "sold"
+	ListingWithdrawn     = "withdrawn"
+	ListingDisputed      = "disputed"
+)
+
+const (
 	ProductTypeDiamond      = "diamond"
 	ProductTypeSubscription = "subscription"
 	ProductTypeOther        = "other"

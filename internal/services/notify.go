@@ -116,6 +116,33 @@ func (s *NotifyService) SendTopupFailure(ctx context.Context, order *models.Orde
 	return s.sendNotification(ctx, phone, message)
 }
 
+// SendJBOrderConfirmation notifies buyer after JB order creation (payment link).
+// JB has no Product; keep separate from topup templates.
+func (s *NotifyService) SendJBOrderConfirmation(ctx context.Context, order *models.Order, listing *models.AccountListing, phone, payURL string) error {
+	message := fmt.Sprintf(
+		"*Order JB Dibuat*\n\n"+
+			"ID Order: %s\n"+
+			"Akun: %s (%s)\n"+
+			"UID: %s\n"+
+			"Total: Rp %d\n\n"+
+			"Bayar di: %s\n\n"+
+			"Setelah pembayaran terverifikasi, admin akan menghubungi kamu untuk proses serah terima akun (rekber). Simpan bukti pembayaran.",
+		order.OrderNumber, listing.Title, listing.Nickname, listing.FFUID, order.AmountIDR, payURL,
+	)
+	return s.sendNotification(ctx, phone, message)
+}
+
+func (s *NotifyService) SendJBPaid(ctx context.Context, order *models.Order, listing *models.AccountListing, phone string) error {
+	message := fmt.Sprintf(
+		"*Pembayaran JB Diterima*\n\n"+
+			"ID Order: %s\n"+
+			"Akun: %s (UID %s)\n\n"+
+			"Admin akan segera menghubungi kamu untuk serah terima. Jangan ubah bind sebelum dipandu admin. Rekam video layar tanpa edit saat pertama login.",
+		order.OrderNumber, listing.Title, listing.FFUID,
+	)
+	return s.sendNotification(ctx, phone, message)
+}
+
 func (s *NotifyService) SendNotification(phone, message string) error {
 	return s.sendNotification(context.Background(), phone, message)
 }

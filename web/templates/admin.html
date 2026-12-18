@@ -27,6 +27,7 @@
             <button id="tabWebhooks" onclick="switchTab('webhooks')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Webhooks</button>
             <button id="tabGrowth" onclick="switchTab('growth')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Growth</button>
             <button id="tabDirect" onclick="switchTab('direct')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Direct Topup</button>
+            <button id="tabJB" onclick="switchTab('jb')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">JB Akun FF</button>
         </div>
 
         <div id="ordersTab">
@@ -550,6 +551,143 @@
             </form>
         </div>
 
+        <div id="jbTab" class="hidden">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">JB Akun Free Fire (Stok Sendiri)</h2>
+            </div>
+            <div class="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 mb-6 text-sm text-yellow-100/80">
+                Kredensial akun <strong>tidak</strong> disimpan di DB — hanya pointer vault (<code>handover_ref</code>, mis. Bitwarden item). Serah terima via rekber admin; garansi login 3x24 jam sejak konfirmasi handover.
+            </div>
+
+            <form id="jbForm" class="bg-white/5 border border-white/10 rounded-xl p-5 mb-6 space-y-4">
+                <input type="hidden" id="jbId">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbTitle">Judul *</label>
+                        <input id="jbTitle" required placeholder="Akun FF Mythic — Evo AK Dragon" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbSlug">Slug (kosongkan = dari judul)</label>
+                        <input id="jbSlug" placeholder="akun-ff-mythic" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbFFUID">FF UID * (numerik)</label>
+                        <input id="jbFFUID" required inputmode="numeric" placeholder="123456789" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbNickname">Nickname</label>
+                        <input id="jbNickname" placeholder="Nama in-game" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbPrice">Harga Jual (IDR) *</label>
+                        <input id="jbPrice" required type="number" min="1" placeholder="250000" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbCompareAt">Harga Coret (IDR, opsional)</label>
+                        <input id="jbCompareAt" type="number" min="0" placeholder="350000" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbPurchasePrice">Harga Beli / Modal (IDR, admin saja)</label>
+                        <input id="jbPurchasePrice" type="number" min="0" placeholder="100000" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbStatus">Status</label>
+                        <select id="jbStatus" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                            <option value="available">available</option>
+                            <option value="reserved">reserved</option>
+                            <option value="paid_handover">paid_handover</option>
+                            <option value="sold">sold</option>
+                            <option value="withdrawn">withdrawn</option>
+                            <option value="disputed">disputed</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbLevel">Level</label>
+                        <input id="jbLevel" type="number" min="0" placeholder="60" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbRankPeak">Rank Peak</label>
+                        <input id="jbRankPeak" placeholder="Mythic" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbRankCurrent">Rank Sekarang</label>
+                        <input id="jbRankCurrent" placeholder="Master" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbLiked">Liked Count</label>
+                        <input id="jbLiked" type="number" min="0" placeholder="0" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbVault">Vault Count</label>
+                        <input id="jbVault" type="number" min="0" placeholder="0" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbDiamond">Saldo Diamond</label>
+                        <input id="jbDiamond" type="number" min="0" placeholder="0" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbCover">Cover URL</label>
+                        <input id="jbCover" placeholder="https://contoh.com/cover.jpg" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbHandoverRef">Handover Ref / Vault Pointer (admin saja)</label>
+                        <input id="jbHandoverRef" placeholder="bitwarden/ff-akun-1" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbSupplierName">Supplier / Seller (admin saja)</label>
+                        <input id="jbSupplierName" placeholder="Nama seller" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-white/70 mb-1" for="jbSupplierPhone">HP Supplier (admin saja)</label>
+                        <input id="jbSupplierPhone" placeholder="08xxxxxxxxxx" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbEvoGuns">Evo Guns (pisah koma)</label>
+                    <input id="jbEvoGuns" placeholder="AK Dragon, MP40 Predator" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbRareBundles">Bundle Langka (pisah koma)</label>
+                    <input id="jbRareBundles" placeholder="Sakura, Hip Hop" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbBindSummary">Bind Summary (pisah koma)</label>
+                    <input id="jbBindSummary" placeholder="FB, VK telah dilepas" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbGallery">Gallery URLs (pisah koma)</label>
+                    <input id="jbGallery" placeholder="https://.../1.jpg, https://.../2.jpg" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbDescription">Deskripsi</label>
+                    <textarea id="jbDescription" rows="3" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring"></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-white/70 mb-1" for="jbSourceNote">Catatan Sumber (admin saja)</label>
+                    <input id="jbSourceNote" placeholder="catatan internal" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                </div>
+                <div class="flex gap-3">
+                    <button type="submit" class="bg-primary hover:bg-orange-600 text-white font-semibold px-6 py-2 rounded-lg focus-ring">Simpan Listing</button>
+                    <button type="button" onclick="resetJBForm()" class="bg-white/10 hover:bg-white/20 px-6 py-2 rounded-lg focus-ring">Reset</button>
+                </div>
+            </form>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-white/10 text-left text-white/70">
+                            <th scope="col" class="pb-3 pr-4">Judul / UID</th>
+                            <th scope="col" class="pb-3 pr-4">Harga</th>
+                            <th scope="col" class="pb-3 pr-4">Modal</th>
+                            <th scope="col" class="pb-3 pr-4">Status</th>
+                            <th scope="col" class="pb-3 pr-4">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="jbBody"><tr><td colspan="5" class="py-8 text-center text-white/40">Loading...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
         <div id="payloadModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop" onclick="if(event.target===this)closePayloadModal()">
             <div class="bg-dark border border-white/10 rounded-xl p-6 max-w-2xl w-full mx-4 max-h-[80vh] flex flex-col">
                 <div class="flex items-center justify-between mb-4">
@@ -996,7 +1134,8 @@
         document.getElementById('webhooksTab').classList.toggle('hidden', tab !== 'webhooks');
         document.getElementById('growthTab').classList.toggle('hidden', tab !== 'growth');
         document.getElementById('directTab').classList.toggle('hidden', tab !== 'direct');
-        ['Orders', 'Products', 'Analytics', 'Webhooks', 'Growth', 'Direct'].forEach(t => {
+        document.getElementById('jbTab').classList.toggle('hidden', tab !== 'jb');
+        ['Orders', 'Products', 'Analytics', 'Webhooks', 'Growth', 'Direct', 'JB'].forEach(t => {
             const btn = document.getElementById('tab' + t);
             const isActive = t.toLowerCase() === tab;
             btn.classList.toggle('text-primary', isActive);
@@ -1012,6 +1151,7 @@
             loadReferralPointBalances();
         }
         if (tab === 'direct') loadDirectProducts();
+        if (tab === 'jb') loadJBListings();
     }
 
     let products = [];
@@ -1723,6 +1863,166 @@
         if (!ok) return;
         await cancelOrderAdmin();
     }
+
+    let jbListings = [];
+
+    function jbSplit(v) {
+        return (v || '').split(',').map(s => s.trim()).filter(Boolean);
+    }
+    function jbJoin(arr) {
+        return Array.isArray(arr) ? arr.join(', ') : '';
+    }
+
+    async function loadJBListings() {
+        const tbody = document.getElementById('jbBody');
+        if (!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-white/40">Loading JB listings...</td></tr>';
+        try {
+            const res = await fetchWithCSRF(ADMIN_PATH + '/jb-listings');
+            const json = await res.json();
+            if (!res.ok) { showToast(json.error?.message || 'Failed to load JB listings', 'error'); return; }
+            jbListings = json.data || [];
+            if (!jbListings.length) {
+                tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-white/40">Belum ada listing JB.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = jbListings.map(l => {
+                const margin = (l.price_idr || 0) - (l.purchase_price_idr || 0);
+                const handoverBtn = (l.status === 'paid_handover' || l.status === 'disputed')
+                    ? `<button onclick="confirmJBHandover('${escapeHtml(l.id)}')" class="text-green-400 hover:text-green-300 text-sm mr-2 focus-ring">Konfirmasi Handover</button>` : '';
+                const disputeBtn = (l.status === 'paid_handover')
+                    ? `<button onclick="toggleJBDispute('${escapeHtml(l.id)}', true)" class="text-yellow-400 hover:text-yellow-300 text-sm mr-2 focus-ring">Dispute</button>`
+                    : (l.status === 'disputed' ? `<button onclick="toggleJBDispute('${escapeHtml(l.id)}', false)" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Selesai Dispute</button>` : '');
+                return `<tr class="border-b border-white/5 hover:bg-white/5">
+                    <td class="py-3 pr-4"><div class="font-medium">${escapeHtml(l.title || '-')}</div><div class="text-xs text-white/40 font-mono">${escapeHtml(l.ff_uid || '-')} · ${escapeHtml(l.nickname || '-')}</div><div class="text-xs text-white/30">${escapeHtml(l.slug || '')}</div></td>
+                    <td class="py-3 pr-4">Rp ${(l.price_idr || 0).toLocaleString('id-ID')}<div class="text-xs text-green-400">margin Rp ${margin.toLocaleString('id-ID')}</div></td>
+                    <td class="py-3 pr-4 text-white/70">Rp ${(l.purchase_price_idr || 0).toLocaleString('id-ID')}</td>
+                    <td class="py-3 pr-4"><span class="px-2 py-1 rounded-full text-xs bg-white/10">${escapeHtml(l.status || '-')}</span>${l.garansi_until ? `<div class="text-xs text-white/40 mt-1">garansi s/d ${escapeHtml(String(l.garansi_until).slice(0, 10))}</div>` : ''}</td>
+                    <td class="py-3 pr-4 whitespace-nowrap">${handoverBtn}${disputeBtn}<button onclick="editJBListing('${escapeHtml(l.id)}')" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Edit</button><button onclick="deleteJBListing('${escapeHtml(l.id)}')" class="text-red-400 hover:text-red-300 text-sm focus-ring">Hapus</button></td>
+                </tr>`;
+            }).join('');
+        } catch (e) {
+            showToast('Failed to load JB listings', 'error');
+        }
+    }
+
+    function resetJBForm() {
+        document.getElementById('jbForm').reset();
+        document.getElementById('jbId').value = '';
+        document.getElementById('jbStatus').value = 'available';
+    }
+
+    function editJBListing(id) {
+        const l = jbListings.find(x => x.id === id);
+        if (!l) return;
+        document.getElementById('jbId').value = l.id || '';
+        document.getElementById('jbTitle').value = l.title || '';
+        document.getElementById('jbSlug').value = l.slug || '';
+        document.getElementById('jbFFUID').value = l.ff_uid || '';
+        document.getElementById('jbNickname').value = l.nickname || '';
+        document.getElementById('jbPrice').value = l.price_idr || '';
+        document.getElementById('jbCompareAt').value = l.compare_at_idr || '';
+        document.getElementById('jbPurchasePrice').value = l.purchase_price_idr || '';
+        document.getElementById('jbStatus').value = l.status || 'available';
+        document.getElementById('jbLevel').value = l.level || '';
+        document.getElementById('jbRankPeak').value = l.rank_peak || '';
+        document.getElementById('jbRankCurrent').value = l.rank_current || '';
+        document.getElementById('jbLiked').value = l.liked_count || '';
+        document.getElementById('jbVault').value = l.vault_count || '';
+        document.getElementById('jbDiamond').value = l.diamond_balance || '';
+        document.getElementById('jbCover').value = l.cover_url || '';
+        document.getElementById('jbHandoverRef').value = l.handover_ref || '';
+        document.getElementById('jbSupplierName').value = l.supplier_name || '';
+        document.getElementById('jbSupplierPhone').value = l.supplier_phone || '';
+        document.getElementById('jbEvoGuns').value = jbJoin(l.evo_guns);
+        document.getElementById('jbRareBundles').value = jbJoin(l.rare_bundles);
+        document.getElementById('jbBindSummary').value = jbJoin(l.bind_summary);
+        document.getElementById('jbGallery').value = jbJoin(l.gallery);
+        document.getElementById('jbDescription').value = l.description || '';
+        document.getElementById('jbSourceNote').value = l.source_note || '';
+        document.getElementById('jbForm').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function deleteJBListing(id) {
+        if (!confirm('Hapus listing JB ini?')) return;
+        try {
+            const res = await fetchWithCSRF(`${ADMIN_PATH}/jb-listings/${id}`, { method: 'DELETE' });
+            if (!res.ok) { const j = await res.json().catch(() => ({})); showToast(j.error?.message || 'Gagal hapus', 'error'); return; }
+            showToast('Listing JB dihapus', 'success');
+            loadJBListings();
+        } catch (e) { showToast('Gagal hapus listing', 'error'); }
+    }
+
+    async function confirmJBHandover(id) {
+        if (!confirm('Konfirmasi buyer sudah login? Listing menjadi sold + garansi 3x24 jam.')) return;
+        try {
+            const res = await fetchWithCSRF(ADMIN_PATH + '/jb-listings/confirm-handover', {
+                method: 'POST',
+                body: JSON.stringify({ listing_id: id }),
+            });
+            const json = await res.json();
+            if (!res.ok) { showToast(json.error?.message || 'Gagal konfirmasi handover', 'error'); return; }
+            showToast('Handover JB dikonfirmasi — garansi 3x24 jam aktif', 'success');
+            loadJBListings();
+        } catch (e) { showToast('Gagal konfirmasi handover', 'error'); }
+    }
+
+    async function toggleJBDispute(id, disputed) {
+        try {
+            const res = await fetchWithCSRF(`${ADMIN_PATH}/jb-listings/${id}/dispute`, {
+                method: 'PUT',
+                body: JSON.stringify({ disputed }),
+            });
+            if (!res.ok) { const j = await res.json().catch(() => ({})); showToast(j.error?.message || 'Gagal ubah dispute', 'error'); return; }
+            showToast(disputed ? 'Listing ditandai dispute' : 'Dispute selesai, kembali ke handover', 'success');
+            loadJBListings();
+        } catch (e) { showToast('Gagal ubah dispute', 'error'); }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const form = document.getElementById('jbForm');
+        if (!form) return;
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('jbId').value.trim();
+            const num = (el) => parseInt(document.getElementById(el).value, 10) || 0;
+            const body = {
+                title: document.getElementById('jbTitle').value.trim(),
+                slug: document.getElementById('jbSlug').value.trim(),
+                ff_uid: document.getElementById('jbFFUID').value.trim(),
+                nickname: document.getElementById('jbNickname').value.trim(),
+                level: num('jbLevel'),
+                rank_current: document.getElementById('jbRankCurrent').value.trim(),
+                rank_peak: document.getElementById('jbRankPeak').value.trim(),
+                liked_count: num('jbLiked'),
+                vault_count: num('jbVault'),
+                diamond_balance: num('jbDiamond'),
+                evo_guns: jbSplit(document.getElementById('jbEvoGuns').value),
+                rare_bundles: jbSplit(document.getElementById('jbRareBundles').value),
+                bind_summary: jbSplit(document.getElementById('jbBindSummary').value),
+                description: document.getElementById('jbDescription').value.trim(),
+                cover_url: document.getElementById('jbCover').value.trim(),
+                gallery: jbSplit(document.getElementById('jbGallery').value),
+                price_idr: num('jbPrice'),
+                compare_at_idr: num('jbCompareAt'),
+                status: document.getElementById('jbStatus').value,
+                purchase_price_idr: num('jbPurchasePrice'),
+                supplier_name: document.getElementById('jbSupplierName').value.trim(),
+                supplier_phone: document.getElementById('jbSupplierPhone').value.trim(),
+                source_note: document.getElementById('jbSourceNote').value.trim(),
+                handover_ref: document.getElementById('jbHandoverRef').value.trim(),
+            };
+            try {
+                const url = id ? `${ADMIN_PATH}/jb-listings/${id}` : ADMIN_PATH + '/jb-listings';
+                const res = await fetchWithCSRF(url, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+                const json = await res.json();
+                if (!res.ok) { showToast(json.error?.message || 'Gagal simpan listing', 'error'); return; }
+                showToast('Listing JB tersimpan', 'success');
+                resetJBForm();
+                loadJBListings();
+            } catch (err) { showToast('Gagal simpan listing', 'error'); }
+        });
+    });
 
     async function cancelOrderAdmin() {
         try {

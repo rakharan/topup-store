@@ -55,6 +55,13 @@ func NewTopupService(orderRepo repositories.OrderRepository, productRepo reposit
 }
 
 func (s *TopupService) ProcessOrder(ctx context.Context, orderID string) error {
+	// Hard guard: JB orders are fulfilled by admin handover (rekber), never
+	// Digiflazz. Checked before any state transition so a missed JB branch in
+	// a caller/webhook/poller can never route JB to the supplier (product_id
+	// is NULL for JB and would otherwise be failed).
+	if peek, peekErr := s.orderRepo.GetByID(ctx, orderID); peekErr == nil && peek != nil && peek.OrderType == constants.OrderTypeJBAccount {
+		return fmt.Errorf("jb_account order %s handled by handover, not topup processing", orderID)
+	}
 
 	updated, err := s.orderRepo.UpdateStatusIf(ctx, orderID, constants.StatusProcessing, constants.StatusPaid)
 	if err != nil {
