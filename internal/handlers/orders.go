@@ -664,6 +664,47 @@ func (h *OrderHandler) RecentOrders(w http.ResponseWriter, r *http.Request) {
 	apperrors.WriteSuccess(w, http.StatusOK, out, middleware.GetRequestID(r.Context()))
 }
 
+// PublicLoyalty returns the caller's own referral codes + point balance for
+// ?phone=. Phone is the only credential (same proof level as RecentOrders);
+// rate-limited at route. Never echoes owner_phone back.
+func (h *OrderHandler) PublicLoyalty(w http.ResponseWriter, r *http.Request) {
+	phone := strings.TrimSpace(r.URL.Query().Get("phone"))
+	if phone == "" || !rePhone.MatchString(phone) {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("phone", "phone is required"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	if h.referralCodeRepo == nil {
+		apperrors.WriteSuccess(w, http.StatusOK, map[string]any{"points": 0, "codes": []any{}}, middleware.GetRequestID(r.Context()))
+		return
+	}
+	balance, err := h.referralCodeRepo.PointBalanceByPhone(r.Context(), phone)
+	if err != nil {
+		h.logger.Error("public loyalty balance", slog.String("error", err.Error()))
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	codes, err := h.referralCodeRepo.GetByOwnerPhone(r.Context(), phone)
+	if err != nil {
+		h.logger.Error("public loyalty codes", slog.String("error", err.Error()))
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	type codeView struct {
+		Code          string `json:"code"`
+		DiscountIDR   int    `json:"discount_idr"`
+		RewardPoints  int    `json:"reward_points"`
+		MinOrderIDR   int    `json:"min_order_idr"`
+		MaxUses       int    `json:"max_uses"`
+		UsedCount     int    `json:"used_count"`
+		IsActive      bool   `json:"is_active"`
+	}
+	views := make([]codeView, 0, len(codes))
+	for _, c := range codes {
+		views = append(views, codeView{c.Code, c.DiscountIDR, c.RewardPoints, c.MinOrderIDR, c.MaxUses, c.UsedCount, c.IsActive})
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, map[string]any{"points": balance, "codes": views}, middleware.GetRequestID(r.Context()))
+}
+
 func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	order, err := h.paymentSvc.GetOrder(r.Context(), id)

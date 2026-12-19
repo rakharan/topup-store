@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -158,6 +159,57 @@ func (h *AdminHandler) UploadJBImage(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logAudit(r.Context(), r, "upload_jb_image", "account_listing", "", "", name)
 	apperrors.WriteSuccess(w, http.StatusCreated, map[string]string{"url": "/static/uploads/jb/" + name}, middleware.GetRequestID(r.Context()))
+}
+
+// cleanupJBOrphanUploads deletes files under web/static/uploads/jb/ that no
+// listing references and that are older than 24h (upload-then-abandoned or
+// replaced). Best-effort: listing query / dir errors are logged, never fatal.
+// ponytail: local-disk only; swap with object-store lifecycle when multi-host.
+func (h *AdminHandler) cleanupJBOrphanUploads(ctx context.Context) {
+	listings, err := h.listingRepo.ListAdmin(ctx, "")
+	if err != nil {
+		h.logger.Warn("jb orphan cleanup: list listings", slog.String("error", err.Error()))
+		return
+	}
+	referenced := make(map[string]bool)
+	for _, l := range listings {
+		for _, u := range append([]string{l.CoverURL}, l.Gallery...) {
+			if strings.HasPrefix(u, "/static/uploads/jb/") {
+				referenced[strings.TrimPrefix(u, "/static/uploads/jb/")] = true
+			}
+		}
+	}
+	dir := filepath.Join("web", "static", "uploads", "jb")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			h.logger.Warn("jb orphan cleanup: read dir", slog.String("error", err.Error()))
+		}
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		if e.IsDir() || referenced[e.Name()] {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			h.logger.Warn("jb orphan cleanup: remove", slog.String("file", e.Name()), slog.String("error", err.Error()))
+			continue
+		}
+		h.logger.Info("jb orphan cleanup: removed", slog.String("file", e.Name()))
+	}
+}
+
+// CleanupJBOrphanUploads is the ticker-facing wrapper (called from main).
+func (h *AdminHandler) CleanupJBOrphanUploads(ctx context.Context) {
+	if h.listingRepo == nil {
+		return
+	}
+	h.cleanupJBOrphanUploads(ctx)
 }
 
 func (h *AdminHandler) requireListingRepo(w http.ResponseWriter, r *http.Request) bool {
@@ -326,6 +378,7 @@ func (h *AdminHandler) UpdateAccountListing(w http.ResponseWriter, r *http.Reque
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 		return
 	}
+	h.cleanupJBOrphanUploads(r.Context())
 	h.logAudit(r.Context(), r, "update_jb_listing", "account_listing", id, "", existing.Slug)
 	apperrors.WriteSuccess(w, http.StatusOK, existing, middleware.GetRequestID(r.Context()))
 }
@@ -340,6 +393,7 @@ func (h *AdminHandler) DeleteAccountListing(w http.ResponseWriter, r *http.Reque
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 		return
 	}
+	h.cleanupJBOrphanUploads(r.Context())
 	h.logAudit(r.Context(), r, "delete_jb_listing", "account_listing", id, "", "")
 	apperrors.WriteSuccess(w, http.StatusOK, map[string]string{"status": "ok"}, middleware.GetRequestID(r.Context()))
 }

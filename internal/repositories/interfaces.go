@@ -111,5 +111,9 @@ type ReferralCodeRepository interface {
 	IncrementUsage(ctx context.Context, id string) error
 	ApplyToOrder(ctx context.Context, orderID, codeID string, discount int) error
 	ListPointBalances(ctx context.Context) ([]models.ReferralPointBalance, error)
+	// GetByOwnerPhone returns codes owned by phone (public loyalty view strips ownerPhone).
+	GetByOwnerPhone(ctx context.Context, phone string) ([]models.ReferralCode, error)
+	// PointBalanceByPhone returns SUM(points) for one phone (0 if none).
+	PointBalanceByPhone(ctx context.Context, phone string) (int, error)
 	RedeemPoints(ctx context.Context, ownerPhone, couponCode string, points int) error
 }

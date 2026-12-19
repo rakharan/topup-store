@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -39,6 +40,8 @@ type Config struct {
 	AnnouncementText             string
 	AnnouncementLevel            string
 	CookieSecure                 bool
+	PriceSyncInterval            time.Duration
+	PriceSyncRecalculate         bool
 }
 
 func Load() (*Config, error) {
@@ -78,6 +81,8 @@ func Load() (*Config, error) {
 		// ponytail: COOKIE_SECURE defaults follow MidtransIsProd wiring below
 		// if unset; set COOKIE_SECURE=true explicitly in production.
 		CookieSecure: getEnv("COOKIE_SECURE", "") == "true",
+		PriceSyncInterval:    getDurationEnv("PRICE_SYNC_INTERVAL", 6*time.Hour),
+		PriceSyncRecalculate: getEnv("PRICE_SYNC_RECALCULATE", "false") == "true",
 	}
 	if os.Getenv("COOKIE_SECURE") == "" {
 		cfg.CookieSecure = cfg.MidtransIsProd
@@ -141,4 +146,20 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// getDurationEnv parses "6h"/"30m"; "0"/"off"/invalid -> fallback except explicit 0/off = 0 (disabled).
+func getDurationEnv(key string, fallback time.Duration) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	if v == "0" || v == "off" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return fallback
+	}
+	return d
 }

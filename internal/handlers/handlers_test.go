@@ -181,6 +181,29 @@ func TestCreateOrder_Success(t *testing.T) {
 	}
 }
 
+func TestPublicLoyalty_InvalidPhone(t *testing.T) {
+	h := &OrderHandler{logger: testLogger}
+	req := httptest.NewRequest(http.MethodGet, "/api/referral/points?phone=abc", nil)
+	w := httptest.NewRecorder()
+	h.PublicLoyalty(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestPublicLoyalty_NoRepo(t *testing.T) {
+	h := &OrderHandler{logger: testLogger}
+	req := httptest.NewRequest(http.MethodGet, "/api/referral/points?phone=6281234567890", nil)
+	w := httptest.NewRecorder()
+	h.PublicLoyalty(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"points":0`) {
+		t.Errorf("expected points 0, got %s", w.Body.String())
+	}
+}
+
 func TestCreateOrder_MissingUID(t *testing.T) {
 	h := &OrderHandler{logger: testLogger}
 	body := `{"game":"free_fire","game_uid":"","product_id":"abc","phone":"6281234567890"}`

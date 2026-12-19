@@ -194,6 +194,7 @@ func main() {
 		r.Get("/orders/{id}", orders.GetOrder)
 		r.Post("/orders/lookup", orders.LookupOrder)
 		r.Get("/orders/recent", orders.RecentOrders)
+		r.With(orderRateLimiter.Middleware).Get("/referral/points", orders.PublicLoyalty)
 		r.With(csrfMW).Post("/orders/{id}/cancel", orders.CancelOrder)
 		r.Get("/products", products.ListProducts)
 		r.Get("/products/{id}", products.GetProduct)
@@ -318,6 +319,33 @@ func main() {
 			}
 		}()
 		startFailedOrderRetryTicker(shutdownCtx, orderRepo, topupSvc, logger)
+	}()
+	if cfg.PriceSyncInterval > 0 {
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Error("price sync ticker panicked", slog.Any("panic", r))
+				}
+			}()
+			startPriceSyncTicker(shutdownCtx, topupSvc, auditRepo, cacheStore, cfg.PriceSyncInterval, cfg.PriceSyncRecalculate, logger)
+		}()
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Error("jb orphan cleanup ticker panicked", slog.Any("panic", r))
+			}
+		}()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-shutdownCtx.Done():
+				return
+			case <-ticker.C:
+				admin.CleanupJBOrphanUploads(shutdownCtx)
+			}
+		}
 	}()
 	// ponytail: webhook retry worker removed — handlers were never wired (nil)
 	// and Enqueue had no callers; webhooks process inline + are idempotent.
@@ -548,6 +576,43 @@ func startFailedOrderRetryTicker(ctx context.Context, orderRepo repositories.Ord
 					logger.Info("failed order retry: success", slog.String("order_id", o.ID))
 				}(order)
 			}
+		}
+	}
+}
+
+// startPriceSyncTicker auto-syncs Digiflazz cost prices on an interval.
+// Default (PriceSyncRecalculate=false) updates cost only; selling prices
+// stay manual. Writes audit sync_prices so admin last-sync info stays true.
+func startPriceSyncTicker(ctx context.Context, topupSvc services.TopupServiceInterface, auditRepo repositories.AuditLogRepository, cacheStore *cache.Cache, interval time.Duration, recalculate bool, logger *slog.Logger) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	logger.Info("price sync ticker started", slog.String("interval", interval.String()), slog.Bool("recalculate", recalculate))
+	for {
+		select {
+		case <-ctx.Done():
+			logger.Info("price sync ticker stopped")
+			return
+		case <-ticker.C:
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						logger.Error("price sync panicked", slog.Any("panic", r))
+					}
+				}()
+				_, updated, created, skipped, err := topupSvc.SyncPricesWithAutoCreate(ctx, "tiered", 0, recalculate)
+				if err != nil {
+					logger.Error("price sync ticker", slog.String("error", err.Error()))
+					return
+				}
+				if cacheStore != nil {
+					cacheStore.DeleteByPrefix(ctx, "product")
+				}
+				detail := fmt.Sprintf("updated=%d created=%d skipped=%d auto=true recalc=%v", updated, created, skipped, recalculate)
+				if auditRepo != nil {
+					_ = auditRepo.Log(ctx, &repositories.AuditLogEntry{Action: "sync_prices", EntityType: "product", EntityID: "bulk", NewValue: detail})
+				}
+				logger.Info("price sync done", slog.Int("updated", updated), slog.Int("created", created), slog.Int("skipped", skipped))
+			}()
 		}
 	}
 }

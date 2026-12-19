@@ -116,6 +116,44 @@ func (r *PGReferralCodeRepository) ListPointBalances(ctx context.Context) ([]mod
 	return balances, rows.Err()
 }
 
+func (r *PGReferralCodeRepository) GetByOwnerPhone(ctx context.Context, phone string) ([]models.ReferralCode, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, code, owner_phone, discount_idr, reward_points, min_order_idr, max_uses, used_count, is_active, created_at
+		FROM referral_codes
+		WHERE owner_phone = $1
+		ORDER BY created_at DESC
+	`, phone)
+	if err != nil {
+		return nil, fmt.Errorf("get referral codes by owner: %w", err)
+	}
+	defer rows.Close()
+	var codes []models.ReferralCode
+	for rows.Next() {
+		var rc models.ReferralCode
+		if err := rows.Scan(&rc.ID, &rc.Code, &rc.OwnerPhone, &rc.DiscountIDR, &rc.RewardPoints, &rc.MinOrderIDR, &rc.MaxUses, &rc.UsedCount, &rc.IsActive, &rc.CreatedAt); err != nil {
+			return nil, err
+		}
+		codes = append(codes, rc)
+	}
+	if codes == nil {
+		codes = []models.ReferralCode{}
+	}
+	return codes, rows.Err()
+}
+
+func (r *PGReferralCodeRepository) PointBalanceByPhone(ctx context.Context, phone string) (int, error) {
+	var balance int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(points), 0)
+		FROM referral_point_ledger
+		WHERE owner_phone = $1
+	`, phone).Scan(&balance)
+	if err != nil {
+		return 0, fmt.Errorf("point balance by phone: %w", err)
+	}
+	return balance, nil
+}
+
 func (r *PGReferralCodeRepository) RedeemPoints(ctx context.Context, ownerPhone, couponCode string, points int) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

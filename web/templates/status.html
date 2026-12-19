@@ -171,6 +171,21 @@
                 return;
             }
             let html = '<div class="space-y-4">';
+            // Loyalty panel (best-effort; failure never blocks order list).
+            try {
+                const loyRes = await fetch(`/api/referral/points?phone=${encodeURIComponent(phone)}`);
+                if (loyRes.ok) {
+                    const loy = (await loyRes.json()).data || {};
+                    const pts = parseInt(loy.points || 0, 10);
+                    const codes = loy.codes || [];
+                    if (pts > 0 || codes.length) {
+                        html += `<div class="bg-white/5 border border-white/10 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-1"><span class="font-semibold">Poin Referral</span><span class="text-primary font-bold">${safeText(pts.toLocaleString('id-ID'))} pts</span></div>
+                            ${codes.length ? codes.map(c => `<div class="flex items-center justify-between text-sm py-1"><span class="font-mono">${safeText(c.code)}</span><span class="text-white/60">${c.is_active ? 'Potongan Rp ' + safeText(parseInt(c.discount_idr||0).toLocaleString('id-ID')) : 'Nonaktif'} · terpakai ${safeText(c.used_count)}/${safeText(c.max_uses || '-')}</span><button type="button" class="text-primary hover:underline focus-ring" onclick="navigator.clipboard?.writeText('${safeText(c.code)}');showToast('Kode disalin','success')">Salin</button></div>`).join('') : '<p class="text-xs text-white/40">Belum ada kode referral. Hubungi admin untuk dibuatkan.</p>'}
+                        </div>`;
+                    }
+                }
+            } catch (e) { /* loyalty panel optional */ }
             orders.forEach(order => {
                 const badgeClass = statusColors[order.status] || "bg-white/10 text-white";
                 const label = statusLabels[order.status] || order.status;
