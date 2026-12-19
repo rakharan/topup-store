@@ -627,7 +627,9 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-white/70 mb-1" for="jbCover">Cover URL</label>
-                        <input id="jbCover" placeholder="https://contoh.com/cover.jpg" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                        <input id="jbCover" placeholder="https://contoh.com/cover.jpg atau /static/uploads/jb/..." class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                        <input id="jbCoverFile" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="mt-2 block w-full text-sm text-white/70 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-white hover:file:bg-white/20 focus-ring">
+                        <p class="text-xs text-white/40 mt-1">Upload cover (jpg/png/webp, maks 5MB) — URL hasil upload terisi otomatis.</p>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-white/70 mb-1" for="jbHandoverRef">Handover Ref / Vault Pointer (admin saja)</label>
@@ -657,6 +659,8 @@
                 <div>
                     <label class="block text-sm font-medium text-white/70 mb-1" for="jbGallery">Gallery URLs (pisah koma)</label>
                     <input id="jbGallery" placeholder="https://.../1.jpg, https://.../2.jpg" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
+                    <input id="jbGalleryFiles" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="mt-2 block w-full text-sm text-white/70 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-white hover:file:bg-white/20 focus-ring">
+                    <p class="text-xs text-white/40 mt-1">Upload gallery (boleh banyak, maks 12 total) — URL hasil upload ditambahkan otomatis.</p>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-white/70 mb-1" for="jbDescription">Deskripsi</label>
@@ -1979,9 +1983,57 @@
         } catch (e) { showToast('Gagal ubah dispute', 'error'); }
     }
 
+    async function jbUploadOne(file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch(ADMIN_PATH + '/jb-listings/upload', { method: 'POST', headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {}, body: fd });
+        const newToken = res.headers.get('X-CSRF-Token');
+        if (newToken) csrfToken = newToken;
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error?.message || 'Upload gagal');
+        return json.data?.url || '';
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const form = document.getElementById('jbForm');
         if (!form) return;
+
+        const coverFile = document.getElementById('jbCoverFile');
+        if (coverFile) {
+            coverFile.addEventListener('change', async () => {
+                const f = coverFile.files && coverFile.files[0];
+                if (!f) return;
+                try {
+                    const url = await jbUploadOne(f);
+                    document.getElementById('jbCover').value = url;
+                    showToast('Cover terupload', 'success');
+                } catch (e) { showToast(e.message || 'Gagal upload cover', 'error'); }
+                coverFile.value = '';
+            });
+        }
+
+        const galleryFiles = document.getElementById('jbGalleryFiles');
+        if (galleryFiles) {
+            galleryFiles.addEventListener('change', async () => {
+                const files = Array.from(galleryFiles.files || []);
+                if (!files.length) return;
+                const input = document.getElementById('jbGallery');
+                const existing = jbSplit(input.value || '');
+                const room = Math.max(0, 12 - existing.length);
+                if (!room) { showToast('Gallery maksimal 12 foto', 'warning'); galleryFiles.value = ''; return; }
+                const batch = files.slice(0, room);
+                const urls = [];
+                for (const f of batch) {
+                    try { urls.push(await jbUploadOne(f)); }
+                    catch (e) { showToast(e.message || 'Gagal upload gallery', 'error'); }
+                }
+                if (urls.length) {
+                    input.value = existing.concat(urls).join(', ');
+                    showToast(`${urls.length} foto gallery terupload`, 'success');
+                }
+                galleryFiles.value = '';
+            });
+        }
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
             const id = document.getElementById('jbId').value.trim();

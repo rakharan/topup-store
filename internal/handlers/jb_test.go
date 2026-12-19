@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -363,5 +366,119 @@ func TestCancelOrder_JBReleasesReservation(t *testing.T) {
 	}
 	if listings.releaseCalls != 1 {
 		t.Errorf("expected JB reservation release on cancel, got %d", listings.releaseCalls)
+	}
+}
+
+func TestValidImageURLAndSanitizeGallery(t *testing.T) {
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{"", true},
+		{"https://example.com/a.jpg", true},
+		{"http://example.com/a.jpg", false},
+		{"javascript:alert(1)", false},
+		{"/static/uploads/jb/abc123.jpg", true},
+		{"/static/uploads/jb/nested/x.jpg", false},
+		{"/static/uploads/jb/../secret.jpg", false},
+		{"/static/uploads/jb/", false},
+		{"/etc/passwd", false},
+		{"data:image/png;base64,AAAA", false},
+	}
+	for _, tc := range cases {
+		if got := validImageURL(tc.in); got != tc.want {
+			t.Errorf("validImageURL(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+	got := sanitizeGallery([]string{
+		"https://a.com/1.jpg", "http://bad.com/2.jpg", "/static/uploads/jb/x.png", "  ",
+	})
+	if len(got) != 2 || got[0] != "https://a.com/1.jpg" || got[1] != "/static/uploads/jb/x.png" {
+		t.Errorf("sanitizeGallery unexpected: %v", got)
+	}
+	// cap at 12
+	many := make([]string, 0, 20)
+	for i := 0; i < 20; i++ {
+		many = append(many, "https://a.com/x.jpg")
+	}
+	if len(sanitizeGallery(many)) != 12 {
+		t.Errorf("sanitizeGallery should cap at 12, got %d", len(sanitizeGallery(many)))
+	}
+}
+
+func jbUploadReq(t *testing.T, filename string, data []byte) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/upload", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func TestUploadJBImage_RejectsNonImageAndBadExt(t *testing.T) {
+	h := &AdminHandler{listingRepo: &fakeListingRepo{}, logger: testLogger}
+
+	w := httptest.NewRecorder()
+	h.UploadJBImage(w, jbUploadReq(t, "x.jpg", []byte("not an image at all")))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("fake jpg: expected 400 got %d %s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	h.UploadJBImage(w, jbUploadReq(t, "x.gif", []byte{0x47, 0x49, 0x46, 0x38}))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("gif ext: expected 400 got %d %s", w.Code, w.Body.String())
+	}
+}
+
+// 1x1 PNG.
+var tinyPNG = []byte{
+	0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+	0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A,
+	0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00,
+	0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+	0xAE, 0x42, 0x60, 0x82,
+}
+
+func TestUploadJBImage_AcceptsPNG(t *testing.T) {
+	dir := t.TempDir()
+	orig, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(orig)
+
+	h := &AdminHandler{listingRepo: &fakeListingRepo{}, logger: testLogger}
+	w := httptest.NewRecorder()
+	h.UploadJBImage(w, jbUploadReq(t, "shot.png", tinyPNG))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 got %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(resp.Data.URL, "/static/uploads/jb/") || !strings.HasSuffix(resp.Data.URL, ".png") {
+		t.Errorf("unexpected url %q", resp.Data.URL)
+	}
+	if !validImageURL(resp.Data.URL) {
+		t.Errorf("uploaded url should pass validImageURL")
+	}
+	name := strings.TrimPrefix(resp.Data.URL, "/static/uploads/jb/")
+	if _, err := os.Stat("web/static/uploads/jb/" + name); err != nil {
+		t.Errorf("uploaded file missing: %v", err)
 	}
 }

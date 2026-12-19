@@ -263,6 +263,7 @@ func main() {
 		r.Use(csrfMW)
 		r.Get("/", admin.ListAccountListings)
 		r.Post("/", admin.CreateAccountListing)
+		r.Post("/upload", admin.UploadJBImage)
 		r.Put("/{id}", admin.UpdateAccountListing)
 		r.Delete("/{id}", admin.DeleteAccountListing)
 		r.Post("/confirm-handover", admin.JBConfirmHandover)
@@ -750,7 +751,7 @@ func runSeedProducts() {
 
 var allowedStaticExts = map[string]bool{
 	".css": true, ".js": true, ".svg": true, ".ico": true,
-	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
 	".woff": true, ".woff2": true, ".ttf": true,
 	".txt": true, ".xml": true,
 }
@@ -764,6 +765,7 @@ var staticCachePolicy = map[string]string{
 	".jpg":   "public, max-age=86400",
 	".jpeg":  "public, max-age=86400",
 	".gif":   "public, max-age=86400",
+	".webp":  "public, max-age=86400",
 	".woff":  "public, max-age=86400",
 	".woff2": "public, max-age=86400",
 	".ttf":   "public, max-age=86400",

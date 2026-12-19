@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,10 +46,15 @@ type jbListingRequest struct {
 	HandoverRef      string   `json:"handover_ref"`
 }
 
-// validImageURL: gallery/cover must be https URLs (no http, no javascript:).
+// validImageURL: gallery/cover must be https URLs or own uploads under
+// /static/uploads/jb/ (no http, no javascript:, no other paths).
 func validImageURL(s string) bool {
 	if s == "" {
 		return true
+	}
+	if strings.HasPrefix(s, "/static/uploads/jb/") {
+		rest := strings.TrimPrefix(s, "/static/uploads/jb/")
+		return rest != "" && !strings.Contains(rest, "/") && !strings.Contains(rest, "..")
 	}
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme == "https" && u.Host != ""
@@ -64,6 +72,92 @@ func sanitizeGallery(in []string) []string {
 		}
 	}
 	return out
+}
+
+var jbUploadExts = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
+}
+
+// UploadJBImage: admin-only multipart upload -> /static/uploads/jb/<rand><ext>.
+// ponytail: local disk. Swap for S3/CDN when single-host volume is a ceiling.
+func (h *AdminHandler) UploadJBImage(w http.ResponseWriter, r *http.Request) {
+	if !h.requireListingRepo(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
+	if err := r.ParseMultipartForm(5 << 20); err != nil {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("file", "image max 5MB"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("file", "file is required"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	defer file.Close()
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	wantCT, ok := jbUploadExts[ext]
+	if !ok {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("file", "only jpg/png/webp"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	head := make([]byte, 512)
+	n, err := io.ReadFull(file, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("file", "unreadable image"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	detected := http.DetectContentType(head[:n])
+	if detected != wantCT {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("file", "file content is not a valid image"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	dir := filepath.Join("web", "static", "uploads", "jb")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		h.logger.Error("jb upload dir", slog.String("error", err.Error()))
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	var rnd [16]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	name := fmt.Sprintf("%x%s", rnd[:], ext)
+	tmp := filepath.Join(dir, "."+name+".tmp")
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		h.logger.Error("jb upload create", slog.String("error", err.Error()))
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if _, err := dst.Write(head[:n]); err != nil {
+		dst.Close()
+		os.Remove(tmp)
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if _, err := io.Copy(dst, file); err != nil {
+		dst.Close()
+		os.Remove(tmp)
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if err := dst.Close(); err != nil {
+		os.Remove(tmp)
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		os.Remove(tmp)
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	h.logAudit(r.Context(), r, "upload_jb_image", "account_listing", "", "", name)
+	apperrors.WriteSuccess(w, http.StatusCreated, map[string]string{"url": "/static/uploads/jb/" + name}, middleware.GetRequestID(r.Context()))
 }
 
 func (h *AdminHandler) requireListingRepo(w http.ResponseWriter, r *http.Request) bool {
