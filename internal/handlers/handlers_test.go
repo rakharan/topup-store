@@ -136,6 +136,7 @@ func TestCreateOrder_Success(t *testing.T) {
 		PriceIDR: 10000,
 		SKU:      "ff-70",
 		Stock:    -1,
+		IsActive: true,
 	}
 
 	h := &OrderHandler{
@@ -223,7 +224,7 @@ func TestGetOrder_Success(t *testing.T) {
 		paymentSvc: &mockPaymentService{getOrderResult: order},
 		logger:     testLogger,
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/orders/order-123", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/order-123?phone=6281234567890", nil)
 	w := httptest.NewRecorder()
 
 	h.GetOrder(w, req)
@@ -390,6 +391,7 @@ func TestProductHandler_GetProduct_Success(t *testing.T) {
 		Name:     "70 Diamonds",
 		PriceIDR: 10000,
 		SKU:      "ff-70",
+		IsActive: true,
 	}
 
 	ph := &ProductHandler{
@@ -409,8 +411,8 @@ func TestProductHandler_GetProduct_Success(t *testing.T) {
 
 func TestProductHandler_ListProducts_ByGame(t *testing.T) {
 	products := []models.Product{
-		{ID: "prod-1", Game: "free_fire", Name: "70 Diamonds", PriceIDR: 10000},
-		{ID: "prod-2", Game: "free_fire", Name: "140 Diamonds", PriceIDR: 20000},
+		{ID: "prod-1", Game: "free_fire", Name: "70 Diamonds", PriceIDR: 10000, IsActive: true},
+		{ID: "prod-2", Game: "free_fire", Name: "140 Diamonds", PriceIDR: 20000, IsActive: true},
 	}
 
 	ph := &ProductHandler{
@@ -430,8 +432,8 @@ func TestProductHandler_ListProducts_ByGame(t *testing.T) {
 
 func TestProductHandler_ListProducts_All(t *testing.T) {
 	products := []models.Product{
-		{ID: "prod-1", Game: "free_fire", Name: "70 Diamonds"},
-		{ID: "prod-2", Game: "mobile_legends", Name: "86 Diamonds"},
+		{ID: "prod-1", Game: "free_fire", Name: "70 Diamonds", IsActive: true},
+		{ID: "prod-2", Game: "mobile_legends", Name: "86 Diamonds", IsActive: true},
 	}
 
 	ph := &ProductHandler{
@@ -536,8 +538,14 @@ func TestWebhookHandler_Digiflazz_InvalidPayload(t *testing.T) {
 	}
 }
 
+func digiSign(body, secret string) string {
+	mac := hmac.New(sha1.New, []byte(secret))
+	mac.Write([]byte(body))
+	return "sha1=" + hex.EncodeToString(mac.Sum(nil))
+}
+
 func TestWebhookHandler_Digiflazz_PingEvent(t *testing.T) {
-	wh := &WebhookHandler{digiflazzUser: "user", digiflazzAPIKey: "key", webhookRepo: &mockWebhookRepo{}, logger: testLogger}
+	wh := &WebhookHandler{digiflazzUser: "user", digiflazzAPIKey: "key", digiflazzWebhookSecret: "s3cret", webhookRepo: &mockWebhookRepo{}, logger: testLogger}
 	body := `{"sed":"AgXXtVAHp","hook_id":"11aaabbb","hook":{"url":"https://example.com/webhook","secret":"test","type":"application/json","status":1}}`
 	req := httptest.NewRequest(http.MethodPost, "/webhook/digiflazz", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -552,16 +560,18 @@ func TestWebhookHandler_Digiflazz_PingEvent(t *testing.T) {
 
 func TestWebhookHandler_Digiflazz_NonSuccessStatus(t *testing.T) {
 	wh := &WebhookHandler{
-		digiflazzUser:   "user",
-		digiflazzAPIKey: "key",
-		paymentSvc:      &mockPaymentService{getOrderResult: &models.Order{ID: "test-123", Status: "processing"}},
-		notifySvc:       &mockNotifyService{},
-		webhookRepo:     &mockWebhookRepo{},
-		logger:          testLogger,
+		digiflazzUser:          "user",
+		digiflazzAPIKey:        "key",
+		digiflazzWebhookSecret: "s3cret",
+		paymentSvc:             &mockPaymentService{getOrderResult: &models.Order{ID: "test-123", Status: "processing"}},
+		notifySvc:              &mockNotifyService{},
+		webhookRepo:            &mockWebhookRepo{},
+		logger:                 testLogger,
 	}
 	body := `{"data":{"ref_id":"test-123","status":"Gagal","sn":"","message":"Gagal"}}`
 	req := httptest.NewRequest(http.MethodPost, "/webhook/digiflazz", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hub-Signature", digiSign(body, "s3cret"))
 	w := httptest.NewRecorder()
 
 	wh.Digiflazz(w, req)
@@ -573,15 +583,17 @@ func TestWebhookHandler_Digiflazz_NonSuccessStatus(t *testing.T) {
 
 func TestWebhookHandler_Digiflazz_OrderNotFound(t *testing.T) {
 	wh := &WebhookHandler{
-		digiflazzUser:   "user",
-		digiflazzAPIKey: "key",
-		paymentSvc:      &mockPaymentService{getOrderErr: errors.New("not found")},
-		webhookRepo:     &mockWebhookRepo{},
-		logger:          testLogger,
+		digiflazzUser:          "user",
+		digiflazzAPIKey:        "key",
+		digiflazzWebhookSecret: "s3cret",
+		paymentSvc:             &mockPaymentService{getOrderErr: errors.New("not found")},
+		webhookRepo:            &mockWebhookRepo{},
+		logger:                 testLogger,
 	}
 	body := `{"data":{"ref_id":"test-123","status":"Sukses","sn":"SN123","message":"Sukses"}}`
 	req := httptest.NewRequest(http.MethodPost, "/webhook/digiflazz", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hub-Signature", digiSign(body, "s3cret"))
 	w := httptest.NewRecorder()
 
 	wh.Digiflazz(w, req)
@@ -614,9 +626,10 @@ func TestWebhookHandler_Digiflazz_VerifySignature(t *testing.T) {
 
 func TestAPIResponseEnvelope(t *testing.T) {
 	h := &OrderHandler{
-		paymentSvc: &mockPaymentService{getOrderResult: &models.Order{ID: "test-1"}},
+		paymentSvc: &mockPaymentService{getOrderResult: &models.Order{ID: "00000000-0000-0000-0000-000000000001"}},
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/orders/test-1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/00000000-0000-0000-0000-000000000001", nil)
+	req.SetPathValue("id", "00000000-0000-0000-0000-000000000001")
 	w := httptest.NewRecorder()
 
 	h.GetOrder(w, req)

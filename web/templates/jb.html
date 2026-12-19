@@ -7,6 +7,7 @@
     <meta property="og:description" content="Akun FF stok sendiri, terverifikasi, garansi login 3x24 jam.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://sagameda.com/jb">
+    <link rel="canonical" href="https://sagameda.com/jb">
     {{template "head"}}
 </head>
 <body class="bg-dark text-white min-h-screen">
@@ -28,11 +29,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {{range .Listings}}
             <article class="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
-                {{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.Title}}" class="w-full h-44 object-cover" loading="lazy">{{end}}
+                {{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.Title}}" width="640" height="360" class="w-full h-44 object-cover" loading="lazy" decoding="async">{{end}}
                 <div class="p-4">
                     <div class="flex items-start justify-between gap-3 mb-2">
                         <h2 class="font-bold leading-snug"><a href="/jb/{{.Slug}}" class="hover:text-primary focus-ring">{{.Title}}</a></h2>
                         {{if eq .Status "available"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-green-500/20 text-green-300 border border-green-500/30">Tersedia</span>
+                        {{if .CompareAtIDR}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30">-{{discountPct .PriceIDR .CompareAtIDR}}%</span>{{end}}
                         {{else if eq .Status "reserved"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">Ter-reserve</span>
                         {{else if eq .Status "paid_handover"}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">Handover</span>
                         {{else}}<span class="shrink-0 text-xs px-2 py-1 rounded bg-gray-500/20 text-gray-300 border border-gray-500/30">Terjual</span>{{end}}
@@ -40,7 +42,7 @@
                     <p class="text-sm text-white/60 mb-1">{{.Nickname}} · UID {{.FFUID}} · Lv {{.Level}}</p>
                     <p class="text-sm text-white/60 mb-3">{{if .RankPeak}}Peak: {{.RankPeak}} · {{end}}Vault {{.VaultCount}} · ♥ {{.LikedCount}}{{if .DiamondBalance}} · 💎 {{.DiamondBalance}}{{end}}</p>
                     <div class="flex items-center justify-between">
-                        <span class="font-bold text-primary">Rp {{.PriceIDR}}</span>
+                        <span class="font-bold text-primary">Rp {{formatIDR .PriceIDR}}</span>
                         <a href="/jb/{{.Slug}}" class="bg-primary hover:bg-orange-600 text-white text-sm font-semibold px-4 py-2 rounded-lg focus-ring">Detail</a>
                     </div>
                 </div>

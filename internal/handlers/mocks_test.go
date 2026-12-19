@@ -56,7 +56,10 @@ func (m *mockPaymentService) UpdateOrderStatus(ctx context.Context, orderID, sta
 }
 
 func (m *mockPaymentService) UpdateOrderStatusIf(ctx context.Context, orderID, newStatus, expectedStatus string) (bool, error) {
-	return m.updateOrderStatusIfOk, m.updateOrderStatusIfErr
+	if m.updateOrderStatusIfErr != nil {
+		return false, m.updateOrderStatusIfErr
+	}
+	return true, nil
 }
 
 func (m *mockPaymentService) ListOrders(ctx context.Context, page, perPage int) ([]models.Order, int, error) {

@@ -1,24 +1,25 @@
 {{define "head"}}
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0f0f0f">
+<meta name="theme-color" content="#0F2340">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@fazatopup">
 <meta property="og:site_name" content="Faza TopUp Store">
 <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/css/tailwind.css">
-<link rel="stylesheet" href="/static/css/style.css">
-<link rel="stylesheet" href="/static/css/theme.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tailwind.css?v=5">
+<link rel="stylesheet" href="/static/css/style.css?v=5">
+<link rel="stylesheet" href="/static/css/theme.css?v=5">
 
 <script>
     (function() {
-        const saved = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (saved ? saved === 'dark' : prefersDark) {
-            document.documentElement.classList.add('dark');
-        }
+        // Ocean kids theme is the only theme; drop stale prefs.
+        localStorage.removeItem('theme');
+        document.documentElement.classList.add('dark');
     })();
 </script>
 {{end}}

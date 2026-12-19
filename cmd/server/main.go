@@ -125,7 +125,7 @@ func main() {
 	blockedIdentityRepo := repositories.NewBlockedIdentityRepository(pool)
 	referralCodeRepo := repositories.NewReferralCodeRepository(pool)
 	listingRepo := repositories.NewAccountListingRepository(pool)
-	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, listingRepo, cfg.WhatsappNumber, cfg.AdminPassword, cfg.AdminPath, cfg.MidtransClientKey, cfg.MidtransIsProd, cfg.MidtransIsProd, cfg.AnnouncementText, cfg.AnnouncementLevel, logger)
+	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, listingRepo, cfg.WhatsappNumber, cfg.AdminPassword, cfg.AdminPath, cfg.MidtransClientKey, cfg.MidtransIsProd, cfg.CookieSecure, cfg.AnnouncementText, cfg.AnnouncementLevel, logger)
 	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, listingRepo, pool, rootCtx, logger)
 	jbOrders := handlers.NewJBOrderHandler(paymentSvc, notifySvc, listingRepo, blockedIdentityRepo, pool, rootCtx, logger)
 	products := handlers.NewProductHandler(topupSvc, cacheStore, logger)
@@ -133,7 +133,7 @@ func main() {
 	auditRepo := repositories.NewAuditLogRepository(pool)
 	admin := handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, listingRepo, auditRepo, cacheStore, retrySvc, cfg.AdminPassword, pool, logger)
 	csrfStore := middleware.NewCSRFStore(pool)
-	csrfMW := middleware.CSRFMiddleware(csrfStore)
+	csrfMW := middleware.CSRFMiddlewareWithSecure(csrfStore, cfg.CookieSecure)
 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.Recoverer)
@@ -161,12 +161,16 @@ func main() {
 
 	r.Get("/", pages.Home)
 	r.With(csrfMW).Get("/order", pages.OrderForm)
-	r.Get("/status", pages.Status)
+	r.With(csrfMW).Get("/status", pages.Status)
 	r.Get("/terms", pages.Terms)
 	r.Get("/refund", pages.Refund)
 	r.With(csrfMW).Get("/jb", pages.JBCatalog)
 	r.With(csrfMW).Get("/jb/{slug}", pages.JBDetail)
-	r.With(csrfMW).Route(cfg.AdminPath, func(r chi.Router) {
+	loginLimiter := middleware.NewRateLimiter(5, time.Minute)
+	if cacheStore != nil && cacheStore.Client() != nil {
+		loginLimiter.WithRedis(cacheStore.Client())
+	}
+	r.With(csrfMW, loginLimiter.Middleware).Route(cfg.AdminPath, func(r chi.Router) {
 		r.Get("/", pages.Admin)
 		r.Post("/", pages.Admin)
 	})
@@ -187,7 +191,6 @@ func main() {
 			orderRateLimiter.WithRedis(cacheStore.Client())
 		}
 		r.With(orderRateLimiter.Middleware, csrfMW).Post("/orders", orders.CreateOrder)
-		r.Get("/orders", orders.ListOrders)
 		r.Get("/orders/{id}", orders.GetOrder)
 		r.Post("/orders/lookup", orders.LookupOrder)
 		r.Get("/orders/recent", orders.RecentOrders)
@@ -314,15 +317,11 @@ func main() {
 		}()
 		startFailedOrderRetryTicker(shutdownCtx, orderRepo, topupSvc, logger)
 	}()
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.Error("webhook retry worker panicked", slog.Any("panic", r))
-			}
-		}()
-		retrySvc.RunWorker(shutdownCtx, 1*time.Minute)
-	}()
-	logger.Info("Background tickers started (expiry + digiflazz poller + webhook retry)")
+	// ponytail: webhook retry worker removed — handlers were never wired (nil)
+	// and Enqueue had no callers; webhooks process inline + are idempotent.
+	// Re-add with SetHandlers when a real dead-letter flow is needed.
+	_ = retrySvc
+	logger.Info("Background tickers started (expiry + digiflazz poller)")
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
@@ -369,6 +368,13 @@ func main() {
 func healthHandler(pool interface{ Ping(context.Context) error }) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := pool.Ping(ctx); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"status": "error", "database": "down"})
+			return
+		}
 		if err := json.NewEncoder(w).Encode(map[string]any{
 			"status":  "ok",
 			"version": "1.0.0",
@@ -417,19 +423,13 @@ func readyHandler(pool *pgxpool.Pool, cache cacheChecker, cfg *config.Config) ht
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		// No config detail to anonymous callers: booleans leak infra shape.
 		if err := json.NewEncoder(w).Encode(map[string]any{
 			"status": "ready",
 			"checks": map[string]any{
 				"database":        "connected",
 				"cache_enabled":   cache.IsEnabled(),
 				"active_products": productCount,
-			},
-			"config": map[string]bool{
-				"midtrans_server_key": cfg.MidtransServerKey != "",
-				"midtrans_client_key": cfg.MidtransClientKey != "",
-				"midtrans_production": cfg.MidtransIsProd,
-				"digiflazz":           cfg.DigiflazzUsername != "" && cfg.DigiflazzAPIKey != "",
-				"fonnte":              cfg.FonnteToken != "",
 			},
 			"warnings": warnings,
 		}); err != nil {
@@ -450,6 +450,13 @@ func startOrderExpiryTickerWithNotify(ctx context.Context, paymentSvc services.P
 			logger.Info("Order expiry ticker stopped")
 			return
 		case <-ticker.C:
+			if listingRepo != nil {
+				if n, serr := listingRepo.ReleaseExpiredReservations(ctx); serr != nil {
+					logger.Error("jb reservation sweeper", slog.String("error", serr.Error()))
+				} else if n > 0 {
+					logger.Info("jb reservation sweeper: released expired", slog.Int64("count", n))
+				}
+			}
 			expiredOrders, err := orderRepo.ExpireOldPending(ctx)
 			if err != nil {
 				logger.Error("order expiry ticker", slog.String("error", err.Error()))
@@ -463,7 +470,9 @@ func startOrderExpiryTickerWithNotify(ctx context.Context, paymentSvc services.P
 					go func(order models.Order) {
 						defer func() { <-sem }()
 						if order.OrderType == constants.OrderTypeJBAccount && listingRepo != nil && order.ListingID != "" {
-							_ = listingRepo.ReleaseReservation(ctx, order.ListingID)
+							if err := listingRepo.ReleaseReservation(ctx, order.ListingID, order.ID); err != nil {
+								logger.Warn("failed to release JB reservation", slog.String("order_id", order.ID), slog.String("error", err.Error()))
+							}
 						}
 						if order.StockReserved {
 							if err := topupSvc.IncrementProductStock(ctx, order.ProductID); err != nil {
@@ -520,6 +529,13 @@ func startFailedOrderRetryTicker(ctx context.Context, orderRepo repositories.Ord
 
 					if err := orderRepo.IncrementRetryCount(ctx, o.ID); err != nil {
 						logger.Error("failed order retry: failed to increment count", slog.String("order_id", o.ID), slog.String("error", err.Error()))
+					}
+					// ProcessOrder requires status=paid (CAS paid->processing).
+					// Claim failed->paid first so the retry actually runs.
+					claimed, cerr := orderRepo.UpdateStatusIf(ctx, o.ID, constants.StatusPaid, constants.StatusFailed)
+					if cerr != nil || !claimed {
+						logger.Warn("failed order retry: could not claim failed->paid", slog.String("order_id", o.ID), slog.Any("error", cerr))
+						return
 					}
 					orderRepo.InsertStatusHistory(ctx, o.ID, constants.StatusFailed, constants.StatusPaid, "auto retry: resetting for reprocessing")
 					if err := topupSvc.ProcessOrder(ctx, o.ID); err != nil {
@@ -672,7 +688,9 @@ func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentService
 						}
 						paymentSvc.RecordStatusChange(ctx, order.ID, order.Status, newStatus, "midtrans poller")
 						if order.OrderType == constants.OrderTypeJBAccount && listingRepo != nil && order.ListingID != "" {
-							_ = listingRepo.ReleaseReservation(ctx, order.ListingID)
+							if err := listingRepo.ReleaseReservation(ctx, order.ListingID, order.ID); err != nil {
+								logger.Warn("failed to release JB reservation", slog.String("order_id", order.ID), slog.String("error", err.Error()))
+							}
 						}
 						logger.Info("midtrans poller: order marked as "+newStatus, slog.String("order_id", order.ID))
 					case "pending":

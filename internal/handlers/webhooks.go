@@ -6,12 +6,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // required by Digiflazz webhook signature scheme
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +88,10 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 
 	if processed, err := h.webhookRepo.IsWebhookProcessed(r.Context(), "midtrans", payload.SignatureKey); err != nil {
 		h.logger.Error("midtrans webhook: idempotency check failed", slog.String("error", err.Error()))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(`{"status":"error"}`))
+		return
 	} else if processed {
 		h.logger.Info("midtrans webhook: duplicate signature, skipping", slog.String("order_id", payload.OrderID))
 		w.Header().Set("Content-Type", "application/json")
@@ -108,9 +114,22 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 		h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "skipped", "order not found")
 		h.logger.Warn("midtrans webhook: order not found", slog.String("order_id", payload.OrderID))
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ok"}`))
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(`{"status":"error"}`))
 		return
+	}
+
+	// Gross amount must match order amount; signature alone is not enough
+	// if a stale/replayed notification carries a different amount.
+	if gross, perr := strconv.ParseFloat(strings.TrimSpace(payload.GrossAmount), 64); perr == nil {
+		if int64(gross) != int64(order.AmountIDR) {
+			h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "failed", "gross_amount mismatch")
+			h.logger.Warn("midtrans webhook: gross_amount mismatch", slog.String("order_id", payload.OrderID), slog.Int("expected", order.AmountIDR), slog.String("got", payload.GrossAmount))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"status":"error"}`))
+			return
+		}
 	}
 
 	newStatus := h.mapTransactionStatus(payload.TransactionStatus, payload.FraudStatus)
@@ -133,14 +152,36 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 	}
 
 	oldStatus := order.Status
-	if err := h.paymentSvc.UpdateOrderStatus(r.Context(), order.ID, newStatus); err != nil {
-		h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "failed", err.Error())
-		h.logger.Error("midtrans webhook: failed to update order", slog.String("order_id", order.ID), slog.String("order_number", order.OrderNumber), slog.String("error", err.Error()))
+	transitioned := false
+	if order.Status == constants.StatusPending || order.Status == constants.StatusPaid || order.Status == constants.StatusProcessing {
+		claimed, cerr := h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, newStatus, oldStatus)
+		if cerr != nil {
+			h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "failed", cerr.Error())
+			h.logger.Error("midtrans webhook: failed to update order", slog.String("order_id", order.ID), slog.String("order_number", order.OrderNumber), slog.String("error", cerr.Error()))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"status":"error"}`))
+			return
+		}
+		transitioned = claimed
+		if !claimed {
+			h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "skipped", "status changed concurrently")
+			h.logger.Info("midtrans webhook: CAS lost, skipping side effects", slog.String("order_id", order.ID), slog.String("from", oldStatus), slog.String("to", newStatus))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+	} else {
+		// Terminal states (success/failed/expired/cancelled) are never overwritten.
+		h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "skipped", "terminal status")
+		h.logger.Info("midtrans webhook: terminal order, ignoring", slog.String("order_id", order.ID), slog.String("status", order.Status))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
 		return
 	}
+	_ = transitioned
 
 	h.paymentSvc.RecordStatusChange(r.Context(), order.ID, oldStatus, newStatus, "midtrans webhook")
 	h.logWebhook(r.Context(), "midtrans", payload.OrderID, string(rawBody), payload.SignatureKey, r.UserAgent(), "processed", "")
@@ -195,7 +236,9 @@ func (h *WebhookHandler) Midtrans(w http.ResponseWriter, r *http.Request) {
 	// JB unpaid terminal states release the reservation.
 	if order.OrderType == constants.OrderTypeJBAccount && (newStatus == constants.StatusFailed || newStatus == constants.StatusExpired) {
 		if h.listingRepo != nil && order.ListingID != "" {
-			_ = h.listingRepo.ReleaseReservation(r.Context(), order.ListingID)
+			if err := h.listingRepo.ReleaseReservation(r.Context(), order.ListingID, order.ID); err != nil {
+				h.logger.Error("jb webhook: release reservation failed", slog.String("order_id", order.ID), slog.String("error", err.Error()))
+			}
 		}
 	}
 
@@ -216,7 +259,7 @@ func (h *WebhookHandler) verifySignature(payload struct {
 	hash := sha512.New()
 	hash.Write([]byte(hashString))
 	expectedSig := hex.EncodeToString(hash.Sum(nil))
-	return payload.SignatureKey == expectedSig
+	return subtle.ConstantTimeCompare([]byte(payload.SignatureKey), []byte(expectedSig)) == 1
 }
 
 func (h *WebhookHandler) mapTransactionStatus(txStatus, fraudStatus string) string {
@@ -267,16 +310,18 @@ func (h *WebhookHandler) Digiflazz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sigHeader := r.Header.Get("X-Hub-Signature")
-	if h.digiflazzWebhookSecret != "" {
-		if !h.verifyDigiflazzSignature(rawBody, sigHeader) {
-			refID, _ := generic["data"].(map[string]any)["ref_id"].(string)
-			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", "invalid signature")
-			h.logger.Warn("digiflazz webhook: invalid signature")
-			apperrors.WriteError(w, http.StatusUnauthorized, apperrors.FieldError("signature", "invalid signature"), middleware.GetRequestID(r.Context()))
-			return
-		}
-	} else {
-		h.logger.Warn("digiflazz webhook: signature verification disabled (no secret configured)")
+	if h.digiflazzWebhookSecret == "" {
+		// Fail closed: without a secret any body could forge success.
+		h.logger.Error("digiflazz webhook: secret not configured, rejecting")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if !h.verifyDigiflazzSignature(rawBody, sigHeader) {
+		refID, _ := generic["data"].(map[string]any)["ref_id"].(string)
+		h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", "invalid signature")
+		h.logger.Warn("digiflazz webhook: invalid signature")
+		apperrors.WriteError(w, http.StatusUnauthorized, apperrors.FieldError("signature", "invalid signature"), middleware.GetRequestID(r.Context()))
+		return
 	}
 
 	data, ok := generic["data"].(map[string]any)
@@ -335,15 +380,27 @@ func (h *WebhookHandler) Digiflazz(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		if order.Status != constants.StatusPaid && order.Status != constants.StatusProcessing {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "skipped", "not paid/processing")
+			h.logger.Info("digiflazz webhook: sukses for non-processing order, ignoring", slog.String("order_id", order.ID), slog.String("status", order.Status))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 
 		oldStatus := order.Status
-		if err := h.paymentSvc.UpdateOrderStatus(r.Context(), order.ID, constants.StatusSuccess); err != nil {
-			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", err.Error())
+		claimed, cerr := h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, constants.StatusSuccess, oldStatus)
+		if cerr != nil {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", cerr.Error())
 			h.logger.Error("digiflazz webhook: failed to update order",
 				slog.String("order_id", order.ID),
 				slog.String("order_number", order.OrderNumber),
-				slog.String("error", err.Error()),
+				slog.String("error", cerr.Error()),
 			)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !claimed {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "skipped", "status changed concurrently")
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -403,15 +460,26 @@ func (h *WebhookHandler) Digiflazz(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		if order.Status == constants.StatusSuccess || order.Status == constants.StatusCancelled || order.Status == constants.StatusExpired {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "skipped", "terminal status")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 
 		oldStatus := order.Status
-		if err := h.paymentSvc.UpdateOrderStatus(r.Context(), order.ID, constants.StatusFailed); err != nil {
-			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", err.Error())
+		claimed, cerr := h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, constants.StatusFailed, oldStatus)
+		if cerr != nil {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "failed", cerr.Error())
 			h.logger.Error("digiflazz webhook: failed to update order",
 				slog.String("order_id", order.ID),
 				slog.String("order_number", order.OrderNumber),
-				slog.String("error", err.Error()),
+				slog.String("error", cerr.Error()),
 			)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if !claimed {
+			h.logWebhook(r.Context(), "digiflazz", refID, string(rawBody), sigHeader, r.UserAgent(), "skipped", "status changed concurrently")
 			w.WriteHeader(http.StatusOK)
 			return
 		}

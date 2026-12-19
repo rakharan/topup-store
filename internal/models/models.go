@@ -22,6 +22,29 @@ type Product struct {
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
 }
 
+// PublicProduct is the buyer-visible projection. Cost price, supplier SKU,
+// and benchmark notes never leave via the public API.
+type PublicProduct struct {
+	ID              string `json:"id"`
+	Game            string `json:"game"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	PriceIDR        int    `json:"price_idr"`
+	ItemQty         int    `json:"item_qty"`
+	ProductType     string `json:"product_type"`
+	CompetitorPrice int    `json:"competitor_price_idr"`
+	IsActive        bool   `json:"is_active"`
+	Stock           int    `json:"stock"`
+}
+
+func (p *Product) Public() PublicProduct {
+	return PublicProduct{
+		ID: p.ID, Game: p.Game, Name: p.Name, Description: p.Description,
+		PriceIDR: p.PriceIDR, ItemQty: p.ItemQty, ProductType: p.ProductType,
+		CompetitorPrice: p.CompetitorPrice, IsActive: p.IsActive, Stock: p.Stock,
+	}
+}
+
 type Order struct {
 	ID              string    `json:"id"`
 	OrderNumber     string    `json:"order_number"`

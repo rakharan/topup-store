@@ -121,7 +121,9 @@ func (h *JBOrderHandler) CreateAccountOrder(w http.ResponseWriter, r *http.Reque
 	if h.pool != nil {
 		orderNumber, err = services.GenerateOrderNumber(ctx, h.pool)
 		if err != nil {
-			_ = h.listingRepo.ReleaseReservation(ctx, listing.ID)
+			if rerr := h.listingRepo.ReleaseReservation(ctx, listing.ID, orderID); rerr != nil {
+				h.logger.Error("jb release after order-number failure failed", slog.String("error", rerr.Error()))
+			}
 			h.logger.Error("jb order number failed", slog.String("error", err.Error()))
 			apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 			return
@@ -135,7 +137,9 @@ func (h *JBOrderHandler) CreateAccountOrder(w http.ResponseWriter, r *http.Reque
 		DigiflazzRefID: orderID, StockReserved: false,
 	}
 	if err := h.paymentSvc.CreateOrder(ctx, order); err != nil {
-		_ = h.listingRepo.ReleaseReservation(ctx, listing.ID)
+		if rerr := h.listingRepo.ReleaseReservation(ctx, listing.ID, orderID); rerr != nil {
+			h.logger.Error("jb release after create failure failed", slog.String("error", rerr.Error()))
+		}
 		h.logger.Error("jb create order failed", slog.String("error", err.Error()))
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 		return
@@ -155,7 +159,9 @@ func (h *JBOrderHandler) CreateAccountOrder(w http.ResponseWriter, r *http.Reque
 			// Cannot take payment: fail order + release listing.
 			_ = h.paymentSvc.UpdateOrderStatus(ctx, order.ID, constants.StatusFailed)
 			h.paymentSvc.RecordStatusChange(ctx, order.ID, constants.StatusPending, constants.StatusFailed, "jb payment creation failed")
-			_ = h.listingRepo.ReleaseReservation(ctx, listing.ID)
+			if rerr := h.listingRepo.ReleaseReservation(ctx, listing.ID, orderID); rerr != nil {
+				h.logger.Error("jb release after payment failure failed", slog.String("error", rerr.Error()))
+			}
 			apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 			return
 		}

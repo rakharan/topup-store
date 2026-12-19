@@ -54,9 +54,12 @@ func (m *fakeListingRepo) Reserve(ctx context.Context, id, orderID string, until
 	m.reserveCalls++
 	return m.reserveOK, nil
 }
-func (m *fakeListingRepo) ReleaseReservation(ctx context.Context, id string) error {
+func (m *fakeListingRepo) ReleaseReservation(ctx context.Context, id, ownerOrderID string) error {
 	m.releaseCalls++
 	return nil
+}
+func (m *fakeListingRepo) ReleaseExpiredReservations(ctx context.Context) (int64, error) {
+	return 0, nil
 }
 func (m *fakeListingRepo) MarkPaidHandover(ctx context.Context, id string) error {
 	m.paidCalls++
@@ -153,7 +156,7 @@ func TestJBWebhook_ExpireReleasesReservation(t *testing.T) {
 	order := &models.Order{
 		ID: "jb-order-2", OrderNumber: "JB-2", OrderType: constants.OrderTypeJBAccount,
 		ListingID: "listing-1", UserPhone: "081234567890", GameUID: "123456789",
-		Status: constants.StatusPending,
+		AmountIDR: 250000, Status: constants.StatusPending,
 	}
 	listings := &fakeListingRepo{listing: jbTestListing()}
 	wh := &WebhookHandler{
@@ -322,7 +325,7 @@ func TestGetOrder_ExposesJBFields(t *testing.T) {
 		}},
 		logger: testLogger,
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/orders/jb-1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/jb-1?phone=081234567890", nil)
 	req.SetPathValue("id", "jb-1")
 	w := httptest.NewRecorder()
 	h.GetOrder(w, req)
@@ -351,7 +354,7 @@ func TestCancelOrder_JBReleasesReservation(t *testing.T) {
 		listingRepo: listings,
 		logger:      testLogger,
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/orders/jb-1/cancel", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/orders/jb-1/cancel?phone=081234567890", nil)
 	req.SetPathValue("id", "jb-1")
 	w := httptest.NewRecorder()
 	h.CancelOrder(w, req)

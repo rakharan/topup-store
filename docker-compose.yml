@@ -50,7 +50,7 @@ services:
     image: sagameda/topup-store-app:latest
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file: .env
     environment:
       PORT: 8080
@@ -88,7 +88,7 @@ services:
     image: sagameda/topup-store-whatsapp-bot:latest
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     env_file: .env
     environment:
       GO_BACKEND_URL: http://app:8080

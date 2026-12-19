@@ -11,12 +11,14 @@ func TestLoad_AllRequiredSet(t *testing.T) {
 	os.Setenv("DIGIFLAZZ_USERNAME", "test-user")
 	os.Setenv("DIGIFLAZZ_API_KEY", "test-api-key")
 	os.Setenv("ADMIN_PASSWORD", "test-pass")
+	os.Setenv("DIGIFLAZZ_WEBHOOK_SECRET", "test-webhook-secret")
 	defer func() {
 		os.Unsetenv("DATABASE_URL")
 		os.Unsetenv("MIDTRANS_SERVER_KEY")
 		os.Unsetenv("DIGIFLAZZ_USERNAME")
 		os.Unsetenv("DIGIFLAZZ_API_KEY")
 		os.Unsetenv("ADMIN_PASSWORD")
+		os.Unsetenv("DIGIFLAZZ_WEBHOOK_SECRET")
 	}()
 
 	cfg, err := Load()
@@ -78,12 +80,14 @@ func TestLoad_Defaults(t *testing.T) {
 	os.Setenv("DIGIFLAZZ_USERNAME", "test-user")
 	os.Setenv("DIGIFLAZZ_API_KEY", "test-api-key")
 	os.Setenv("ADMIN_PASSWORD", "test-pass")
+	os.Setenv("DIGIFLAZZ_WEBHOOK_SECRET", "test-webhook-secret")
 	defer func() {
 		os.Unsetenv("DATABASE_URL")
 		os.Unsetenv("MIDTRANS_SERVER_KEY")
 		os.Unsetenv("DIGIFLAZZ_USERNAME")
 		os.Unsetenv("DIGIFLAZZ_API_KEY")
 		os.Unsetenv("ADMIN_PASSWORD")
+		os.Unsetenv("DIGIFLAZZ_WEBHOOK_SECRET")
 	}()
 
 	cfg, err := Load()

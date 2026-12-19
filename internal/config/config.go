@@ -38,6 +38,7 @@ type Config struct {
 	MaintenanceMessage           string
 	AnnouncementText             string
 	AnnouncementLevel            string
+	CookieSecure                 bool
 }
 
 func Load() (*Config, error) {
@@ -74,6 +75,12 @@ func Load() (*Config, error) {
 		MaintenanceMessage:           getEnv("MAINTENANCE_MESSAGE", "Layanan sedang maintenance. Silakan coba lagi sebentar lagi."),
 		AnnouncementText:             getEnv("ANNOUNCEMENT_TEXT", ""),
 		AnnouncementLevel:            getEnv("ANNOUNCEMENT_LEVEL", "info"),
+		// ponytail: COOKIE_SECURE defaults follow MidtransIsProd wiring below
+		// if unset; set COOKIE_SECURE=true explicitly in production.
+		CookieSecure: getEnv("COOKIE_SECURE", "") == "true",
+	}
+	if os.Getenv("COOKIE_SECURE") == "" {
+		cfg.CookieSecure = cfg.MidtransIsProd
 	}
 
 	var missing []string
@@ -92,8 +99,28 @@ func Load() (*Config, error) {
 	if cfg.AdminPassword == "" {
 		missing = append(missing, "ADMIN_PASSWORD")
 	}
+	// Digiflazz webhook must fail closed in code; require secret at boot
+	// unless testing mode explicitly disables it.
+	if cfg.DigiflazzWebhookSecret == "" && !cfg.DigiflazzTesting {
+		missing = append(missing, "DIGIFLAZZ_WEBHOOK_SECRET")
+	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required env vars: %v", missing)
+	}
+
+	placeholders := map[string]bool{
+		"changeme": true, "password": true, "change-this": true,
+		"your-secret-here": true, "secret": true, "admin123": true,
+	}
+	for name, val := range map[string]string{
+		"ADMIN_PASSWORD":           cfg.AdminPassword,
+		"MIDTRANS_SERVER_KEY":      cfg.MidtransServerKey,
+		"DIGIFLAZZ_API_KEY":        cfg.DigiflazzAPIKey,
+		"DIGIFLAZZ_WEBHOOK_SECRET": cfg.DigiflazzWebhookSecret,
+	} {
+		if placeholders[val] {
+			return nil, fmt.Errorf("%s is set to a placeholder value; set a real secret", name)
+		}
 	}
 
 	return cfg, nil

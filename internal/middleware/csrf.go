@@ -33,7 +33,25 @@ func NewCSRFStore(pool *pgxpool.Pool) *CSRFStore {
 	return &CSRFStore{pool: pool}
 }
 
-func (s *CSRFStore) Generate() (string, error) {
+const csrfCookieName = "csrf_session"
+
+func sessionID(r *http.Request) (string, bool) {
+	c, err := r.Cookie(csrfCookieName)
+	if err != nil || c.Value == "" {
+		return "", false
+	}
+	return c.Value, true
+}
+
+func newSessionID() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func (s *CSRFStore) Generate(sessionID string) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", ErrCSRFGenerationFailed
@@ -42,8 +60,8 @@ func (s *CSRFStore) Generate() (string, error) {
 	expiresAt := time.Now().Add(2 * time.Hour)
 
 	_, err := s.pool.Exec(context.Background(),
-		`INSERT INTO csrf_tokens (token, expires_at) VALUES ($1, $2)`,
-		token, expiresAt)
+		`INSERT INTO csrf_tokens (token, expires_at, session_id) VALUES ($1, $2, $3)`,
+		token, expiresAt, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -52,12 +70,16 @@ func (s *CSRFStore) Generate() (string, error) {
 	return token, nil
 }
 
-func (s *CSRFStore) Validate(token string) bool {
+func (s *CSRFStore) Validate(token, sessionID string) bool {
 	var expiresAt time.Time
+	var storedSession string
 	err := s.pool.QueryRow(context.Background(),
-		`SELECT expires_at FROM csrf_tokens WHERE token = $1`,
-		token).Scan(&expiresAt)
+		`SELECT expires_at, COALESCE(session_id,'') FROM csrf_tokens WHERE token = $1`,
+		token).Scan(&expiresAt, &storedSession)
 	if err != nil {
+		return false
+	}
+	if storedSession == "" || storedSession != sessionID {
 		return false
 	}
 	if time.Now().After(expiresAt) {
@@ -74,10 +96,38 @@ func (s *CSRFStore) cleanup() {
 }
 
 func CSRFMiddleware(store *CSRFStore) func(http.Handler) http.Handler {
+	return CSRFMiddlewareWithSecure(store, false)
+}
+
+// CSRFMiddlewareWithSecure lets main wire Secure cookies in production.
+func CSRFMiddlewareWithSecure(store *CSRFStore, secure bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sid, hasSID := sessionID(r)
+			if !hasSID {
+				var err error
+				sid, err = newSessionID()
+				if err != nil {
+					apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, GetRequestID(r.Context()))
+					return
+				}
+				secureFlag := secure
+				// ponytail: trust scheme from header only behind TLS terminator set by Caddy
+				if r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https" {
+					secureFlag = false
+				}
+				http.SetCookie(w, &http.Cookie{
+					Name:     csrfCookieName,
+					Value:    sid,
+					Path:     "/",
+					HttpOnly: true,
+					Secure:   secureFlag,
+					SameSite: http.SameSiteLaxMode,
+					MaxAge:   2 * 3600,
+				})
+			}
 			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
-				token, err := store.Generate()
+				token, err := store.Generate(sid)
 				if err != nil {
 					apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, GetRequestID(r.Context()))
 					return
@@ -93,12 +143,12 @@ func CSRFMiddleware(store *CSRFStore) func(http.Handler) http.Handler {
 				token = r.FormValue("csrf_token")
 			}
 
-			if !store.Validate(token) {
+			if !store.Validate(token, sid) {
 				apperrors.WriteError(w, http.StatusForbidden, apperrors.FieldError("csrf", "invalid or expired CSRF token"), GetRequestID(r.Context()))
 				return
 			}
 
-			newToken, err := store.Generate()
+			newToken, err := store.Generate(sid)
 			if err != nil {
 				apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, GetRequestID(r.Context()))
 				return

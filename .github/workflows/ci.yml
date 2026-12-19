@@ -50,7 +50,7 @@ jobs:
         run: go mod download
 
       - name: Run unit tests (no DB required)
-        run: go test -v -count=1 ./internal/handlers ./internal/middleware ./internal/services
+        run: go test -v -count=1 ./internal/...
 
   test-integration:
     runs-on: ubuntu-latest

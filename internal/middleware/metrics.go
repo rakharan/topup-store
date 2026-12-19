@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 )
 
 const maxDurationEntries = 1000
@@ -107,6 +109,17 @@ func NewMetricsMiddleware() *MetricsMiddleware {
 	}
 }
 
+func routeLabel(r *http.Request) string {
+	// chi sets RoutePattern after routing; raw path would explode cardinality
+	// (/jb/{slug}, /api/orders/{id}...). Fall back to path for unmatched.
+	if rc := chi.RouteContext(r.Context()); rc != nil {
+		if p := rc.RoutePattern(); p != "" {
+			return p
+		}
+	}
+	return r.URL.Path
+}
+
 func (mm *MetricsMiddleware) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -114,14 +127,15 @@ func (mm *MetricsMiddleware) Middleware(next http.Handler) http.Handler {
 		next.ServeHTTP(mw, r)
 		duration := time.Since(start).Seconds()
 
+		path := routeLabel(r)
 		mm.metrics.IncrementCounter("http_requests_total", map[string]string{
 			"method": r.Method,
-			"path":   r.URL.Path,
+			"path":   path,
 			"status": strconv.Itoa(mw.Status()),
 		})
 		mm.metrics.ObserveHistogram("http_request_duration_seconds", map[string]string{
 			"method": r.Method,
-			"path":   r.URL.Path,
+			"path":   path,
 		}, duration)
 	})
 }

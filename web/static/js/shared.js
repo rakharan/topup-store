@@ -1,7 +1,12 @@
 function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    // ponytail: div.textContent path misses quotes; escape all five so the
+    // result is safe in text nodes AND quoted attributes / inline handlers.
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function debounce(fn, delay) {

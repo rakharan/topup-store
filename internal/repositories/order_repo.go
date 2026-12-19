@@ -46,12 +46,12 @@ func (r *PGOrderRepository) GetByMidtransID(ctx context.Context, midtransID stri
 	var order models.Order
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
-		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, created_at, updated_at
+		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders WHERE midtrans_order_id = $1
 	`, midtransID).Scan(
 		&order.ID, &order.OrderNumber, &order.OrderType, &order.ListingID, &order.ProductID, &order.UserPhone, &order.GameUID, &order.GameServer,
 		&order.AmountIDR, &order.Status, &order.MidtransOrderID, &order.Channel,
-		&order.SerialNumber, &order.DigiflazzRefID, &order.CreatedAt, &order.UpdatedAt,
+		&order.SerialNumber, &order.DigiflazzRefID, &order.StockReserved, &order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -63,12 +63,12 @@ func (r *PGOrderRepository) GetByDigiflazzRefID(ctx context.Context, refID strin
 	var order models.Order
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
-		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, created_at, updated_at
+		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders WHERE digiflazz_ref_id = $1
 	`, refID).Scan(
 		&order.ID, &order.OrderNumber, &order.OrderType, &order.ListingID, &order.ProductID, &order.UserPhone, &order.GameUID, &order.GameServer,
 		&order.AmountIDR, &order.Status, &order.MidtransOrderID, &order.Channel,
-		&order.SerialNumber, &order.DigiflazzRefID, &order.CreatedAt, &order.UpdatedAt,
+		&order.SerialNumber, &order.DigiflazzRefID, &order.StockReserved, &order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -80,12 +80,12 @@ func (r *PGOrderRepository) GetByUIDAndPhone(ctx context.Context, gameUID, phone
 	var order models.Order
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
-		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, created_at, updated_at
+		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders WHERE game_uid = $1 AND user_phone = $2 ORDER BY created_at DESC LIMIT 1
 	`, gameUID, phone).Scan(
 		&order.ID, &order.OrderNumber, &order.OrderType, &order.ListingID, &order.ProductID, &order.UserPhone, &order.GameUID, &order.GameServer,
 		&order.AmountIDR, &order.Status, &order.MidtransOrderID, &order.Channel,
-		&order.SerialNumber, &order.DigiflazzRefID, &order.CreatedAt, &order.UpdatedAt,
+		&order.SerialNumber, &order.DigiflazzRefID, &order.StockReserved, &order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -97,12 +97,12 @@ func (r *PGOrderRepository) GetByOrderNumber(ctx context.Context, orderNumber st
 	var order models.Order
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
-		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, created_at, updated_at
+		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders WHERE order_number = $1
 	`, orderNumber).Scan(
 		&order.ID, &order.OrderNumber, &order.OrderType, &order.ListingID, &order.ProductID, &order.UserPhone, &order.GameUID, &order.GameServer,
 		&order.AmountIDR, &order.Status, &order.MidtransOrderID, &order.Channel,
-		&order.SerialNumber, &order.DigiflazzRefID, &order.CreatedAt, &order.UpdatedAt,
+		&order.SerialNumber, &order.DigiflazzRefID, &order.StockReserved, &order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -250,6 +250,7 @@ func (r *PGOrderRepository) ListProcessing(ctx context.Context) ([]models.Order,
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
 		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders WHERE status = 'processing' AND COALESCE(order_type,'topup') <> 'jb_account' AND created_at > NOW() - INTERVAL '24 hours'
+		ORDER BY created_at ASC LIMIT 200
 	`)
 	if err != nil {
 		return nil, err
@@ -363,7 +364,7 @@ func (r *PGOrderRepository) GetStatusHistory(ctx context.Context, orderID string
 func (r *PGOrderRepository) GetRecentByPhone(ctx context.Context, phone string, limit int) ([]models.Order, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), game_uid, game_server, user_phone, status, amount_idr,
-		       serial_number, midtrans_order_id, digiflazz_ref_id, created_at, updated_at
+		       serial_number, midtrans_order_id, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders
 		WHERE user_phone = $1
 		ORDER BY created_at DESC
@@ -378,7 +379,7 @@ func (r *PGOrderRepository) GetRecentByPhone(ctx context.Context, phone string, 
 	for rows.Next() {
 		var o models.Order
 		if err := rows.Scan(&o.ID, &o.OrderNumber, &o.OrderType, &o.ListingID, &o.ProductID, &o.GameUID, &o.GameServer, &o.UserPhone,
-			&o.Status, &o.AmountIDR, &o.SerialNumber, &o.MidtransOrderID, &o.DigiflazzRefID,
+			&o.Status, &o.AmountIDR, &o.SerialNumber, &o.MidtransOrderID, &o.DigiflazzRefID, &o.StockReserved,
 			&o.CreatedAt, &o.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -407,10 +408,10 @@ type OrderExportRow struct {
 
 func (r *PGOrderRepository) ListAllForExport(ctx context.Context) ([]OrderExportRow, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT o.order_number, o.id, p.game, p.name, o.game_uid, o.game_server, o.user_phone,
+		SELECT o.order_number, o.id, COALESCE(p.game,''), COALESCE(p.name,''), o.game_uid, o.game_server, o.user_phone,
 		       o.amount_idr, o.status, COALESCE(o.serial_number, ''), o.channel, o.created_at
 		FROM orders o
-		JOIN products p ON o.product_id = p.id
+		LEFT JOIN products p ON o.product_id = p.id
 		ORDER BY o.created_at DESC
 	`)
 	if err != nil {
@@ -469,7 +470,7 @@ func (r *PGOrderRepository) GetDailyRevenue(ctx context.Context, startDate, endD
 		       COUNT(*) FILTER (WHERE o.status = 'success') as orders,
 		       COALESCE(SUM(CASE WHEN o.status = 'success' THEN o.amount_idr - COALESCE(p.cost_price_idr, 0) - ((o.amount_idr * 2 + 99) / 100) ELSE 0 END), 0) as revenue
 		FROM orders o
-		JOIN products p ON o.product_id = p.id
+		LEFT JOIN products p ON o.product_id = p.id
 		WHERE o.created_at >= $1 AND o.created_at < $2
 		GROUP BY DATE(o.created_at)
 		ORDER BY date ASC
@@ -499,7 +500,7 @@ func (r *PGOrderRepository) GetTopGamesByRevenue(ctx context.Context, startDate,
 		       COUNT(*) as orders,
 		       COALESCE(SUM(o.amount_idr - COALESCE(p.cost_price_idr, 0) - ((o.amount_idr * 2 + 99) / 100)), 0) as revenue
 		FROM orders o
-		JOIN products p ON o.product_id = p.id
+		LEFT JOIN products p ON o.product_id = p.id
 		WHERE o.created_at >= $1 AND o.created_at < $2 AND o.status = 'success'
 		GROUP BY p.game
 		ORDER BY revenue DESC
@@ -570,7 +571,7 @@ func (r *PGOrderRepository) GetOverallStats(ctx context.Context, startDate, endD
 func (r *PGOrderRepository) ListFailedForRetry(ctx context.Context, maxRetries int) ([]models.Order, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''), user_phone, game_uid, game_server, amount_idr, status,
-		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, created_at, updated_at
+		       midtrans_order_id, channel, serial_number, digiflazz_ref_id, stock_reserved, created_at, updated_at
 		FROM orders
 		WHERE status = 'failed' AND COALESCE(order_type,'topup') <> 'jb_account' AND retry_count < $1
 		ORDER BY created_at DESC
@@ -586,7 +587,7 @@ func (r *PGOrderRepository) ListFailedForRetry(ctx context.Context, maxRetries i
 		var o models.Order
 		if err := rows.Scan(&o.ID, &o.OrderNumber, &o.OrderType, &o.ListingID, &o.ProductID, &o.UserPhone, &o.GameUID, &o.GameServer,
 			&o.AmountIDR, &o.Status, &o.MidtransOrderID, &o.Channel,
-			&o.SerialNumber, &o.DigiflazzRefID, &o.CreatedAt, &o.UpdatedAt); err != nil {
+			&o.SerialNumber, &o.DigiflazzRefID, &o.StockReserved, &o.CreatedAt, &o.UpdatedAt); err != nil {
 			return nil, err
 		}
 		orders = append(orders, o)

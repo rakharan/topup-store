@@ -38,6 +38,13 @@ func dict(values ...any) map[string]any {
 
 var wibLocation = time.FixedZone("WIB", 7*60*60)
 
+func discountPct(price, compareAt int) int {
+	if compareAt <= price || compareAt <= 0 {
+		return 0
+	}
+	return (compareAt - price) * 100 / compareAt
+}
+
 func formatWIB(t time.Time) string {
 	if t.IsZero() {
 		return "-"
@@ -50,6 +57,8 @@ func parseTemplates() (*template.Template, error) {
 	funcMap := template.FuncMap{
 		"dict":      dict,
 		"formatWIB": formatWIB,
+		"formatIDR":   formatIDR,
+		"discountPct": discountPct,
 	}
 
 	err := filepath.WalkDir("web/templates", func(path string, d fs.DirEntry, err error) error {
@@ -284,13 +293,22 @@ func (h *PageHandler) Admin(w http.ResponseWriter, r *http.Request) {
 
 	adminOrders := make([]adminOrderView, 0, len(orders))
 	products := make(map[string]*models.Product)
+	listings := make(map[string]*models.AccountListing)
 	for _, order := range orders {
 		if order.OrderType == "jb_account" {
 			// JB: cost is inventory purchase price, never Digiflazz product cost.
 			productName := "JB Account"
 			cost := 0
 			if h.listingRepo != nil && order.ListingID != "" {
-				if listing, ferr := h.listingRepo.GetByID(r.Context(), order.ListingID); ferr == nil && listing != nil {
+				listing, ok := listings[order.ListingID]
+				if !ok {
+					lf, ferr := h.listingRepo.GetByID(r.Context(), order.ListingID)
+					if ferr == nil {
+						listing = lf
+					}
+					listings[order.ListingID] = listing
+				}
+				if listing != nil {
 					productName = listing.Title
 					cost = listing.PurchasePriceIDR
 				}

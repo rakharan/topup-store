@@ -74,6 +74,35 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		slog.String("request_id", middleware.GetRequestID(r.Context())),
 	)
 
+	// Idempotency: same Idempotency-Key replays the same pending order.
+	// ponytail: header-key map in-process; move to DB unique index if multi-instance.
+	idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if idemKey != "" {
+		if existing := h.findIdempotentOrder(r.Context(), idemKey); existing != nil {
+			snapToken, snapRedirectURL := "", ""
+			if snapData, err := h.paymentSvc.GetOrderSnap(r.Context(), existing.ID); err == nil && snapData != nil {
+				snapToken, snapRedirectURL = snapData.SnapToken, snapData.SnapRedirectURL
+			}
+			qrString, qrisURL := "", ""
+			if qris, err := h.paymentSvc.GetOrderQRIS(r.Context(), existing.ID); err == nil && qris != nil {
+				if qris.QRString != nil {
+					qrString = *qris.QRString
+				}
+				if qris.QRISURL != nil {
+					qrisURL = *qris.QRISURL
+				}
+			}
+			apperrors.WriteSuccess(w, http.StatusOK, map[string]any{
+				"order_id": existing.ID, "order_number": existing.OrderNumber,
+				"amount_idr": existing.AmountIDR, "existing": true,
+				"qr_string": qrString, "qris_url": qrisURL,
+				"snap_token": snapToken, "snap_redirect_url": snapRedirectURL,
+				"expiry_time": existing.CreatedAt.Add(30 * time.Minute).Format(time.RFC3339),
+			}, middleware.GetRequestID(r.Context()))
+			return
+		}
+	}
+
 	if h.blockedIdentityRepo != nil {
 		blocked, reason, err := h.blockedIdentityRepo.IsBlocked(r.Context(), req.Phone, req.GameUID, r.RemoteAddr)
 		if err != nil {
@@ -119,7 +148,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("product_id", "product not found"), middleware.GetRequestID(r.Context()))
 		return
 	}
-	if product.ProductType == constants.ProductTypeValidation {
+	if product.ProductType == constants.ProductTypeValidation || !product.IsActive {
 		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("product_id", "product not available for purchase"), middleware.GetRequestID(r.Context()))
 		return
 	}
@@ -182,6 +211,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		stockReserved = true
 	}
 
+	digiflazzRef := orderID
+	if idemKey != "" {
+		digiflazzRef = "idem:" + idemKey
+	}
 	order := &models.Order{
 		ID:             orderID,
 		OrderNumber:    orderNumber,
@@ -192,16 +225,37 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		AmountIDR:      amountIDR,
 		Status:         constants.StatusPending,
 		Channel:        constants.ChannelWeb,
-		DigiflazzRefID: orderID,
+		DigiflazzRefID: digiflazzRef,
 		StockReserved:  stockReserved,
+	}
+
+	restoreStock := func() {
+		if stockReserved && h.topupSvc != nil {
+			if err := h.topupSvc.IncrementProductStock(r.Context(), product.ID); err != nil {
+				h.logger.Error("create order: failed to restore stock after failure", slog.String("product_id", product.ID), slog.String("error", err.Error()))
+			}
+		}
 	}
 
 	if err := h.paymentSvc.CreateOrder(r.Context(), order); err != nil {
 		h.logger.Error("create order", slog.String("error", err.Error()))
+		restoreStock()
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 		return
 	}
 	if couponCode != "" {
+		claimed, err := h.claimCouponOrReferral(r.Context(), couponCode)
+		if err != nil {
+			h.logger.Error("create order: coupon claim failed", slog.String("coupon_code", couponCode), slog.String("error", err.Error()))
+		} else if !claimed {
+			// Quota drained between discount check and order creation: fail the
+			// pending order and release stock instead of oversubscribing.
+			_, _ = h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, constants.StatusFailed, constants.StatusPending)
+			h.paymentSvc.RecordStatusChange(r.Context(), order.ID, constants.StatusPending, constants.StatusFailed, "coupon quota exhausted")
+			restoreStock()
+			apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("coupon_code", "coupon usage limit reached"), middleware.GetRequestID(r.Context()))
+			return
+		}
 		if err := h.recordCouponUsage(r.Context(), order.ID, couponCode, subtotalIDR, discountIDR); err != nil {
 			h.logger.Warn("create order: failed to record coupon usage", slog.String("order_id", order.ID), slog.String("coupon_code", couponCode), slog.String("error", err.Error()))
 		}
@@ -221,7 +275,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("create qris failed", slog.String("order_id", orderID), slog.String("error", err.Error()))
 		if snapToken == "" {
-			// Neither Snap nor QRIS available — cannot proceed
+			// Neither Snap nor QRIS available — fail order, release stock + cancel.
+			_, _ = h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, constants.StatusFailed, constants.StatusPending)
+			h.paymentSvc.RecordStatusChange(r.Context(), order.ID, constants.StatusPending, constants.StatusFailed, "payment creation failed")
+			restoreStock()
 			apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 			return
 		}
@@ -270,6 +327,36 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}, middleware.GetRequestID(r.Context()))
 }
 
+// publicOrderView masks identifiers that must require ownership proof.
+// order_number is sequential (FT-YYYYMMDD-NNNN), so knowing it alone must
+// not reveal phone, serial number, supplier ref, or payment links.
+type publicOrderView struct {
+	ID             string    `json:"id"`
+	OrderNumber    string    `json:"order_number"`
+	OrderType      string    `json:"order_type"`
+	ListingID      string    `json:"listing_id,omitempty"`
+	ProductID      string    `json:"product_id"`
+	AmountIDR      int       `json:"amount_idr"`
+	Status         string    `json:"status"`
+	Channel        string    `json:"channel"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	PaymentExpires *time.Time `json:"payment_expires_at,omitempty"`
+}
+
+func maskPhone(p string) string {
+	p = strings.TrimSpace(p)
+	if len(p) <= 4 {
+		return ""
+	}
+	return strings.Repeat("*", max(0, len(p)-4)) + p[len(p)-4:]
+}
+
+func isUUID(s string) bool {
+	_, err := uuid.Parse(s)
+	return err == nil
+}
+
 func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	order, err := h.paymentSvc.GetOrder(r.Context(), id)
@@ -279,45 +366,68 @@ func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	h.expirePendingOrderIfNeeded(r.Context(), order)
 
-	response := map[string]any{
-		"id":                 order.ID,
-		"order_number":       order.OrderNumber,
-		"order_type":         order.OrderType,
-		"listing_id":         order.ListingID,
-		"product_id":         order.ProductID,
-		"user_phone":         order.UserPhone,
-		"game_uid":           order.GameUID,
-		"game_server":        order.GameServer,
-		"amount_idr":         order.AmountIDR,
-		"status":             order.Status,
-		"midtrans_order_id":  order.MidtransOrderID,
-		"channel":            order.Channel,
-		"serial_number":      order.SerialNumber,
-		"digiflazz_ref_id":   order.DigiflazzRefID,
-		"stock_reserved":     order.StockReserved,
-		"created_at":         order.CreatedAt,
-		"updated_at":         order.UpdatedAt,
-		"payment_expires_at": nil,
-		"snap_token":         "",
-		"snap_redirect_url":  "",
-	}
-	if order.Status == constants.StatusPending {
-		response["payment_expires_at"] = order.CreatedAt.Add(30 * time.Minute)
-		if snapData, err := h.paymentSvc.GetOrderSnap(r.Context(), order.ID); err == nil && snapData != nil {
-			response["snap_token"] = snapData.SnapToken
-			response["snap_redirect_url"] = snapData.SnapRedirectURL
-		}
-	}
-	apperrors.WriteSuccess(w, http.StatusOK, response, middleware.GetRequestID(r.Context()))
-}
+	// Owner gets full detail (incl. game UID, SN, snap link) only with the
+	// order's own phone as proof. Sequential order_number lookups without
+	// ?phone= get the masked view — status/amount only.
+	phoneProof := strings.TrimSpace(r.URL.Query().Get("phone"))
+	isOwner := phoneProof != "" && phoneProof == order.UserPhone
+	isUUIDLookup := isUUID(id) && id == order.ID
 
-func (h *OrderHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
-	orders, _, err := h.paymentSvc.ListOrders(r.Context(), 1, 50)
-	if err != nil {
-		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+	if isOwner {
+		response := map[string]any{
+			"id":                 order.ID,
+			"order_number":       order.OrderNumber,
+			"order_type":         order.OrderType,
+			"listing_id":         order.ListingID,
+			"product_id":         order.ProductID,
+			"user_phone":         order.UserPhone,
+			"game_uid":           order.GameUID,
+			"game_server":        order.GameServer,
+			"amount_idr":         order.AmountIDR,
+			"status":             order.Status,
+			"midtrans_order_id":  order.MidtransOrderID,
+			"channel":            order.Channel,
+			"serial_number":      order.SerialNumber,
+			"created_at":         order.CreatedAt,
+			"updated_at":         order.UpdatedAt,
+			"payment_expires_at": nil,
+			"snap_token":         "",
+			"snap_redirect_url":  "",
+		}
+		if order.Status == constants.StatusPending {
+			response["payment_expires_at"] = order.CreatedAt.Add(30 * time.Minute)
+			if snapData, err := h.paymentSvc.GetOrderSnap(r.Context(), order.ID); err == nil && snapData != nil {
+				response["snap_token"] = snapData.SnapToken
+				response["snap_redirect_url"] = snapData.SnapRedirectURL
+			}
+		}
+		apperrors.WriteSuccess(w, http.StatusOK, response, middleware.GetRequestID(r.Context()))
 		return
 	}
-	apperrors.WriteSuccess(w, http.StatusOK, orders, middleware.GetRequestID(r.Context()))
+
+	if !isUUIDLookup {
+		// order_number / digiflazz_ref lookup without proof: require phone.
+		if phoneProof == "" {
+			apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("phone", "phone is required to view this order"), middleware.GetRequestID(r.Context()))
+			return
+		}
+		if phoneProof != order.UserPhone {
+			apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
+			return
+		}
+	}
+
+	// UUID lookup without proof, or non-owner: masked view only.
+	view := publicOrderView{
+		ID: order.ID, OrderNumber: order.OrderNumber, OrderType: order.OrderType,
+		ListingID: order.ListingID, ProductID: order.ProductID, AmountIDR: order.AmountIDR,
+		Status: order.Status, Channel: order.Channel, CreatedAt: order.CreatedAt, UpdatedAt: order.UpdatedAt,
+	}
+	if order.Status == constants.StatusPending {
+		exp := order.CreatedAt.Add(30 * time.Minute)
+		view.PaymentExpires = &exp
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, view, middleware.GetRequestID(r.Context()))
 }
 
 func (h *OrderHandler) calculateCouponDiscount(ctx context.Context, code, game string, subtotal int) (int, string, error) {
@@ -397,6 +507,43 @@ func (h *OrderHandler) calculateReferralDiscount(ctx context.Context, code strin
 	return discount, code, nil
 }
 
+// claimCouponOrReferral atomically increments usage only while under quota.
+// Returns false when the code is exhausted/invalid at claim time.
+func (h *OrderHandler) claimCouponOrReferral(ctx context.Context, code string) (bool, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if h.pool == nil || code == "" {
+		return true, nil
+	}
+	tag, err := h.pool.Exec(ctx, `
+		UPDATE coupons SET used_count = used_count + 1, updated_at = NOW()
+		WHERE code = $1 AND is_active = true
+		  AND (max_uses = 0 OR max_uses IS NULL OR used_count < max_uses)
+	`, code)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() > 0 {
+		return true, nil
+	}
+	if h.referralCodeRepo == nil {
+		return false, nil
+	}
+	if ref, err := h.referralCodeRepo.GetByCode(ctx, code); err != nil {
+		return false, err
+	} else if ref == nil {
+		return false, nil
+	}
+	tag2, err := h.pool.Exec(ctx, `
+		UPDATE referral_codes SET used_count = used_count + 1
+		WHERE code = $1 AND is_active = true
+		  AND (max_uses = 0 OR max_uses IS NULL OR used_count < max_uses)
+	`, code)
+	if err != nil {
+		return false, err
+	}
+	return tag2.RowsAffected() > 0, nil
+}
+
 func (h *OrderHandler) recordCouponUsage(ctx context.Context, orderID, code string, subtotal, discount int) error {
 	if h.pool == nil || code == "" {
 		return nil
@@ -413,18 +560,28 @@ func (h *OrderHandler) recordCouponUsage(ctx context.Context, orderID, code stri
 			return err
 		}
 		if referral != nil {
-			if err := h.referralCodeRepo.ApplyToOrder(ctx, orderID, referral.ID, discount); err != nil {
-				return err
-			}
-			return h.referralCodeRepo.IncrementUsage(ctx, referral.ID)
+			// Usage already claimed atomically by claimCouponOrReferral.
+			return h.referralCodeRepo.ApplyToOrder(ctx, orderID, referral.ID, discount)
 		}
 	}
-	_, err = h.pool.Exec(ctx, `UPDATE coupons SET used_count = used_count + 1, updated_at = NOW() WHERE code = $1`, code)
-	return err
+	return nil
 }
 
 func formatIDR(amount int) string {
-	return strconv.FormatInt(int64(amount), 10)
+	s := strconv.FormatInt(int64(amount), 10)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(c)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
 }
 
 func (h *OrderHandler) LookupOrder(w http.ResponseWriter, r *http.Request) {
@@ -451,7 +608,23 @@ func (h *OrderHandler) LookupOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apperrors.WriteSuccess(w, http.StatusOK, order, middleware.GetRequestID(r.Context()))
+	// UID+phone is ownership proof, but never echo back raw serial/supplier refs.
+	response := map[string]any{
+		"id": order.ID, "order_number": order.OrderNumber, "order_type": order.OrderType,
+		"listing_id": order.ListingID, "product_id": order.ProductID,
+		"user_phone": maskPhone(order.UserPhone), "game_uid": order.GameUID,
+		"game_server": order.GameServer, "amount_idr": order.AmountIDR, "status": order.Status,
+		"channel": order.Channel, "created_at": order.CreatedAt, "updated_at": order.UpdatedAt,
+		"payment_expires_at": nil, "snap_token": "", "snap_redirect_url": "",
+	}
+	if order.Status == constants.StatusPending {
+		response["payment_expires_at"] = order.CreatedAt.Add(30 * time.Minute)
+		if snapData, err := h.paymentSvc.GetOrderSnap(r.Context(), order.ID); err == nil && snapData != nil {
+			response["snap_token"] = snapData.SnapToken
+			response["snap_redirect_url"] = snapData.SnapRedirectURL
+		}
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, response, middleware.GetRequestID(r.Context()))
 }
 
 func (h *OrderHandler) RecentOrders(w http.ResponseWriter, r *http.Request) {
@@ -474,7 +647,21 @@ func (h *OrderHandler) RecentOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apperrors.WriteSuccess(w, http.StatusOK, orders, middleware.GetRequestID(r.Context()))
+	out := make([]publicOrderView, 0, len(orders))
+	for i := range orders {
+		o := &orders[i]
+		view := publicOrderView{
+			ID: o.ID, OrderNumber: o.OrderNumber, OrderType: o.OrderType,
+			ListingID: o.ListingID, ProductID: o.ProductID, AmountIDR: o.AmountIDR,
+			Status: o.Status, Channel: o.Channel, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
+		}
+		if o.Status == constants.StatusPending {
+			exp := o.CreatedAt.Add(30 * time.Minute)
+			view.PaymentExpires = &exp
+		}
+		out = append(out, view)
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, out, middleware.GetRequestID(r.Context()))
 }
 
 func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
@@ -482,6 +669,17 @@ func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	order, err := h.paymentSvc.GetOrder(r.Context(), id)
 	if err != nil {
 		apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
+		return
+	}
+
+	// Require phone proof when caller did not use the UUID, or supplied ?phone=.
+	phoneProof := strings.TrimSpace(r.URL.Query().Get("phone"))
+	if phoneProof != "" && phoneProof != order.UserPhone {
+		apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if !isUUID(id) && phoneProof == "" {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("phone", "phone is required to cancel this order"), middleware.GetRequestID(r.Context()))
 		return
 	}
 
@@ -494,14 +692,19 @@ func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		h.logger.Warn("cancel order: midtrans cancel failed (may be already expired)", slog.String("order_id", order.ID), slog.String("error", err.Error()))
 	}
 
-	if err := h.paymentSvc.UpdateOrderStatus(r.Context(), order.ID, constants.StatusCancelled); err != nil {
+	claimed, err := h.paymentSvc.UpdateOrderStatusIf(r.Context(), order.ID, constants.StatusCancelled, constants.StatusPending)
+	if err != nil {
 		h.logger.Error("cancel order: update status failed", slog.String("order_id", order.ID), slog.String("error", err.Error()))
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
 		return
 	}
+	if !claimed {
+		apperrors.WriteError(w, http.StatusConflict, apperrors.FieldError("status", "order already changed"), middleware.GetRequestID(r.Context()))
+		return
+	}
 
 	if order.OrderType == constants.OrderTypeJBAccount && h.listingRepo != nil && order.ListingID != "" {
-		if err := h.listingRepo.ReleaseReservation(r.Context(), order.ListingID); err != nil {
+		if err := h.listingRepo.ReleaseReservation(r.Context(), order.ListingID, order.ID); err != nil {
 			h.logger.Warn("cancel order: failed to release JB reservation", slog.String("order_id", id), slog.String("listing_id", order.ListingID), slog.String("error", err.Error()))
 		}
 	}
@@ -532,6 +735,26 @@ func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	}, middleware.GetRequestID(r.Context()))
 }
 
+func (h *OrderHandler) findIdempotentOrder(ctx context.Context, key string) *models.Order {
+	if h.pool == nil || key == "" {
+		return nil
+	}
+	var order models.Order
+	err := h.pool.QueryRow(ctx, `
+		SELECT id, order_number, COALESCE(order_type,'topup'), COALESCE(listing_id::text,''), COALESCE(product_id::text,''),
+		       user_phone, game_uid, game_server, amount_idr, status, channel, digiflazz_ref_id, created_at, updated_at
+		FROM orders
+		WHERE digiflazz_ref_id = $1 AND status IN ('pending','paid','processing')
+		ORDER BY created_at DESC LIMIT 1
+	`, "idem:"+key).Scan(&order.ID, &order.OrderNumber, &order.OrderType, &order.ListingID, &order.ProductID,
+		&order.UserPhone, &order.GameUID, &order.GameServer, &order.AmountIDR, &order.Status, &order.Channel,
+		&order.DigiflazzRefID, &order.CreatedAt, &order.UpdatedAt)
+	if err != nil {
+		return nil
+	}
+	return &order
+}
+
 func (h *OrderHandler) expirePendingOrderIfNeeded(ctx context.Context, order *models.Order) {
 	if order == nil || order.Status != constants.StatusPending || order.CreatedAt.IsZero() {
 		return
@@ -550,7 +773,7 @@ func (h *OrderHandler) expirePendingOrderIfNeeded(ctx context.Context, order *mo
 	}
 
 	if order.OrderType == constants.OrderTypeJBAccount && h.listingRepo != nil && order.ListingID != "" {
-		if err := h.listingRepo.ReleaseReservation(ctx, order.ListingID); err != nil {
+		if err := h.listingRepo.ReleaseReservation(ctx, order.ListingID, order.ID); err != nil {
 			h.logger.Warn("get order: failed to release JB reservation for expired order", slog.String("order_id", order.ID), slog.String("listing_id", order.ListingID), slog.String("error", err.Error()))
 		}
 	}

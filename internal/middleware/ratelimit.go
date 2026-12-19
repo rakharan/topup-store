@@ -158,11 +158,9 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		allowed, remaining, err := rl.allow(ip)
 		if err != nil {
 			if rl.logger != nil {
-				rl.logger.Error("rate limiter error", slog.String("ip", ip), slog.String("error", err.Error()))
+				rl.logger.Error("rate limiter error, falling back to in-memory", slog.String("ip", ip), slog.String("error", err.Error()))
 			}
-			// On Redis error, allow the request (fail open)
-			next.ServeHTTP(w, r)
-			return
+			allowed, remaining, _ = rl.allowInMemory(ip)
 		}
 
 		w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rl.rate))
@@ -190,26 +188,52 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+// trustedProxy reports whether the immediate peer may set forwarded headers.
+// ponytail: trust loopback + RFC1918 peers only; add explicit env allowlist if
+// a public LB ever sits in front without Caddy stripping spoofed headers.
+func isTrustedProxy(peer net.IP) bool {
+	if peer == nil {
+		return false
+	}
+	if peer.IsLoopback() {
+		return true
+	}
+	if ip4 := peer.To4(); ip4 != nil {
+		switch {
+		case ip4[0] == 10:
+			return true
+		case ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31:
+			return true
+		case ip4[0] == 192 && ip4[1] == 168:
+			return true
+		}
+	}
+	return false
+}
+
 func ExtractIP(r *http.Request) string {
-	// Trust X-Real-Ip first (set by reverse proxies like Caddy, Nginx)
-	if realIP := r.Header.Get("X-Real-Ip"); realIP != "" {
-		if parsed := net.ParseIP(strings.TrimSpace(realIP)); parsed != nil {
-			return parsed.String()
+	peerStr := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peerStr); err == nil {
+		peerStr = host
+	}
+	peer := net.ParseIP(peerStr)
+
+	if isTrustedProxy(peer) {
+		if realIP := r.Header.Get("X-Real-Ip"); realIP != "" {
+			if parsed := net.ParseIP(strings.TrimSpace(realIP)); parsed != nil {
+				return parsed.String()
+			}
+		}
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			first := strings.Split(forwarded, ",")[0]
+			if parsed := net.ParseIP(strings.TrimSpace(first)); parsed != nil {
+				return parsed.String()
+			}
 		}
 	}
 
-	// Trust X-Forwarded-For (set by reverse proxies and load balancers)
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		first := strings.Split(forwarded, ",")[0]
-		if parsed := net.ParseIP(strings.TrimSpace(first)); parsed != nil {
-			return parsed.String()
-		}
+	if peer != nil {
+		return peer.String()
 	}
-
-	// Fallback to connection remote address
-	ip := r.RemoteAddr
-	if host, _, err := net.SplitHostPort(ip); err == nil {
-		ip = host
-	}
-	return ip
+	return peerStr
 }

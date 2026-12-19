@@ -7,9 +7,15 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        primary: '#F97316',
-        dark: '#1C1C1E',
-        darker: '#111113',
+        primary: '#22D3EE',
+        accent: '#FACC15',
+        sunny: '#FACC15',
+        dark: '#0F2340',
+        darker: '#0B1A30',
+      },
+      fontFamily: {
+        sans: ['Nunito', 'ui-sans-system', 'system-ui', 'sans-serif'],
+        display: ['"Baloo 2"', 'Nunito', 'sans-serif'],
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',

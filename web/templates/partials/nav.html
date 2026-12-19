@@ -1,5 +1,5 @@
 {{define "nav"}}
-<a href="#main-content" class="skip-link" style="position:absolute;top:-40px;left:8px;background:#F97316;color:#fff;padding:8px 16px;border-radius:8px;z-index:9999;transition:top 0.2s">Skip to content</a>
+<a href="#main-content" class="skip-link" style="position:absolute;top:-40px;left:8px;background:#EC4899;color:#fff;padding:8px 16px;border-radius:12px;z-index:9999;transition:top 0.2s;font-weight:700">Skip to content</a>
 <nav class="theme-nav-bg backdrop-blur border-b theme-nav-border sticky top-0 z-50" role="navigation" aria-label="Main navigation" style="background-color: var(--bg-nav); border-color: var(--border-color);">
     <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
         <a href="/" class="text-xl font-bold text-primary flex items-center gap-2 focus-ring" aria-label="Faza TopUP Store Home">
@@ -78,10 +78,7 @@
             localStorage.setItem('theme', dark ? 'dark' : 'light');
         }
 
-        const saved = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const isDark = saved ? saved === 'dark' : prefersDark;
-        setTheme(isDark);
+        setTheme(true);
 
         themeToggle.addEventListener('click', () => {
             setTheme(!document.documentElement.classList.contains('dark'));

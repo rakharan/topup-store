@@ -92,7 +92,10 @@ type AccountListingRepository interface {
 	ListPublic(ctx context.Context, search, rank string, minPrice, maxPrice int) ([]models.AccountListing, error)
 	ListAdmin(ctx context.Context, status string) ([]models.AccountListing, error)
 	Reserve(ctx context.Context, id, orderID string, until time.Time) (bool, error)
-	ReleaseReservation(ctx context.Context, id string) error
+	// ReleaseReservation only releases when reserved_order_id matches ownerOrderID.
+	ReleaseReservation(ctx context.Context, id, ownerOrderID string) error
+	// ReleaseExpiredReservations sweeps listings stuck in reserved past reserved_until.
+	ReleaseExpiredReservations(ctx context.Context) (int64, error)
 	MarkPaidHandover(ctx context.Context, id string) error
 	MarkSold(ctx context.Context, id string, garansiUntil time.Time) error
 	MarkStatus(ctx context.Context, id, status string) error

@@ -30,7 +30,7 @@ func TestCSRFStore_GenerateAndValidate(t *testing.T) {
 	pool := testPool(t)
 	store := NewCSRFStore(pool)
 
-	token, err := store.Generate()
+	token, err := store.Generate("test-session")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -38,11 +38,11 @@ func TestCSRFStore_GenerateAndValidate(t *testing.T) {
 		t.Error("expected non-empty token")
 	}
 
-	if !store.Validate(token) {
+	if !store.Validate(token, "test-session") {
 		t.Error("expected valid token")
 	}
 
-	if store.Validate(token) {
+	if store.Validate(token, "test-session") {
 		t.Error("expected token to be consumed after first validation")
 	}
 }
@@ -51,7 +51,7 @@ func TestCSRFStore_InvalidToken(t *testing.T) {
 	pool := testPool(t)
 	store := NewCSRFStore(pool)
 
-	if store.Validate("nonexistent") {
+	if store.Validate("nonexistent", "test-session") {
 		t.Error("expected invalid token to fail")
 	}
 }
@@ -79,7 +79,7 @@ func TestCSRFMiddleware_POSTValidToken(t *testing.T) {
 	store := NewCSRFStore(pool)
 	mw := CSRFMiddleware(store)
 
-	token, err := store.Generate()
+	token, err := store.Generate("test-session")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -90,6 +90,7 @@ func TestCSRFMiddleware_POSTValidToken(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-CSRF-Token", token)
+	req.AddCookie(&http.Cookie{Name: "csrf_session", Value: "test-session"})
 	w := httptest.NewRecorder()
 
 	handler.ServeHTTP(w, req)
@@ -119,7 +120,7 @@ func TestCSRFMiddleware_POSTMissingToken(t *testing.T) {
 func TestCSRFMiddleware_POSTExpiredToken(t *testing.T) {
 	pool := testPool(t)
 	store := NewCSRFStore(pool)
-	token, err := store.Generate()
+	token, err := store.Generate("test-session")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -133,6 +134,7 @@ func TestCSRFMiddleware_POSTExpiredToken(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-CSRF-Token", token)
+	req.AddCookie(&http.Cookie{Name: "csrf_session", Value: "test-session"})
 	w := httptest.NewRecorder()
 
 	handler.ServeHTTP(w, req)
@@ -145,7 +147,7 @@ func TestCSRFMiddleware_POSTExpiredToken(t *testing.T) {
 func TestCSRFMiddleware_FormToken(t *testing.T) {
 	pool := testPool(t)
 	store := NewCSRFStore(pool)
-	token, err := store.Generate()
+	token, err := store.Generate("test-session")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -157,6 +159,7 @@ func TestCSRFMiddleware_FormToken(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("csrf_token="+token))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "csrf_session", Value: "test-session"})
 	w := httptest.NewRecorder()
 
 	handler.ServeHTTP(w, req)

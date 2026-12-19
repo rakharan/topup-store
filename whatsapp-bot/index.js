@@ -1,6 +1,13 @@
 require("dotenv").config();
 const express = require("express");
 const axios = require("axios");
+const crypto = require("crypto");
+
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
 
 const axiosInstance = axios.create({
   timeout: 30000,
@@ -10,7 +17,11 @@ const axiosInstance = axios.create({
 const GO_BACKEND_URL = process.env.GO_BACKEND_URL || "http://localhost:8080";
 const BOT_PORT = process.env.BOT_PORT || 3001;
 const FONNTE_TOKEN = process.env.FONNTE_TOKEN;
-const WA_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || "topup-store-verify";
+const WA_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
+if (!WA_VERIFY_TOKEN) {
+  console.error("WHATSAPP_VERIFY_TOKEN is required");
+  process.exit(1);
+}
 const BOT_NOTIFY_TOKEN = process.env.BOT_NOTIFY_TOKEN;
 
 const FONNTE_API = "https://api.fonnte.com/send";
@@ -23,7 +34,7 @@ app.get("/webhook", (req, res) => {
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
-  if (mode === "subscribe" && token === WA_VERIFY_TOKEN) {
+  if (mode === "subscribe" && token && timingSafeEqualStr(token, WA_VERIFY_TOKEN)) {
     console.log("WhatsApp webhook verified.");
     res.status(200).send(challenge);
   } else {
@@ -343,7 +354,7 @@ app.post("/notify", async (req, res) => {
     return res.status(503).json({ error: "notify service not configured" });
   }
   const token = req.headers["x-bot-token"];
-  if (!token || token !== BOT_NOTIFY_TOKEN) {
+  if (!token || !timingSafeEqualStr(token, BOT_NOTIFY_TOKEN)) {
     return res.status(401).json({ error: "unauthorized" });
   }
   const { phone, message } = req.body;

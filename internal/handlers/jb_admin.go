@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,6 +41,29 @@ type jbListingRequest struct {
 	SupplierPhone    string   `json:"supplier_phone"`
 	SourceNote       string   `json:"source_note"`
 	HandoverRef      string   `json:"handover_ref"`
+}
+
+// validImageURL: gallery/cover must be https URLs (no http, no javascript:).
+func validImageURL(s string) bool {
+	if s == "" {
+		return true
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+func sanitizeGallery(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, g := range in {
+		g = strings.TrimSpace(g)
+		if validImageURL(g) && g != "" {
+			out = append(out, g)
+		}
+		if len(out) >= 12 {
+			break
+		}
+	}
+	return out
 }
 
 func (h *AdminHandler) requireListingRepo(w http.ResponseWriter, r *http.Request) bool {
@@ -114,6 +138,11 @@ func (h *AdminHandler) CreateAccountListing(w http.ResponseWriter, r *http.Reque
 		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("price_idr", "price must be positive"), middleware.GetRequestID(r.Context()))
 		return
 	}
+	if !validImageURL(req.CoverURL) {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("cover_url", "cover must be an https URL"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	req.Gallery = sanitizeGallery(req.Gallery)
 	slug := jbSlugify(req.Slug)
 	if slug == "" {
 		slug = jbSlugify(req.Title + "-" + req.FFUID)
@@ -168,6 +197,11 @@ func (h *AdminHandler) UpdateAccountListing(w http.ResponseWriter, r *http.Reque
 	if strings.TrimSpace(req.Title) != "" {
 		existing.Title = strings.TrimSpace(req.Title)
 	}
+	if !validImageURL(req.CoverURL) {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("cover_url", "cover must be an https URL"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	req.Gallery = sanitizeGallery(req.Gallery)
 	existing.Nickname = req.Nickname
 	existing.Level = req.Level
 	existing.RankCurrent = req.RankCurrent

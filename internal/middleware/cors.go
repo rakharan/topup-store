@@ -12,7 +12,8 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			origin := r.Header.Get("Origin")
 
 			if len(allowedOrigins) == 0 {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
+				// Default-deny: no cross-origin reads unless configured.
+				// Same-origin browser calls need no CORS headers.
 			} else if origin != "" && slices.ContainsFunc(allowedOrigins, func(a string) bool {
 				return strings.EqualFold(a, origin)
 			}) {

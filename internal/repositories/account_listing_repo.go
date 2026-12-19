@@ -196,12 +196,25 @@ func (r *PGAccountListingRepository) Reserve(ctx context.Context, id, orderID st
 	return tag.RowsAffected() > 0, nil
 }
 
-func (r *PGAccountListingRepository) ReleaseReservation(ctx context.Context, id string) error {
+func (r *PGAccountListingRepository) ReleaseReservation(ctx context.Context, id, ownerOrderID string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE account_listings SET status='available', reserved_order_id=NULL, reserved_until=NULL, updated_at=NOW()
-		WHERE id=$1 AND status='reserved'
-	`, id)
+		WHERE id=$1 AND status='reserved' AND reserved_order_id=$2
+	`, id, ownerOrderID)
 	return err
+}
+
+// ReleaseExpiredReservations frees listings whose reserve window lapsed
+// (buyer never paid and the pending-order expiry ticker missed them).
+func (r *PGAccountListingRepository) ReleaseExpiredReservations(ctx context.Context) (int64, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE account_listings SET status='available', reserved_order_id=NULL, reserved_until=NULL, updated_at=NOW()
+		WHERE status='reserved' AND reserved_until IS NOT NULL AND reserved_until < NOW()
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (r *PGAccountListingRepository) MarkPaidHandover(ctx context.Context, id string) error {

@@ -31,7 +31,7 @@ func AdminAuth(adminPass string) func(http.Handler) http.Handler {
 			token := parts[1]
 
 			ts, err := strconv.ParseInt(timestamp, 10, 64)
-			if err != nil || time.Since(time.Unix(ts, 0)) > time.Hour {
+			if err != nil || time.Unix(ts, 0).After(time.Now().Add(30*time.Second)) || time.Since(time.Unix(ts, 0)) > time.Hour {
 				apperrors.WriteError(w, http.StatusUnauthorized, apperrors.ErrUnauthorized, GetRequestID(r.Context()))
 				return
 			}

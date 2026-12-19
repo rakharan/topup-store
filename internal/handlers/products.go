@@ -3,6 +3,7 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/topup-store/internal/apperrors"
 	"github.com/topup-store/internal/cache"
@@ -23,6 +24,15 @@ func NewProductHandler(topupSvc services.TopupServiceInterface, cache *cache.Cac
 
 func (h *ProductHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
 	game := r.URL.Query().Get("game")
+	cacheKey := "products:list:" + game
+
+	if h.cache != nil && h.cache.IsEnabled() {
+		var cached []models.PublicProduct
+		if h.cache.Get(r.Context(), cacheKey, &cached) {
+			apperrors.WriteSuccess(w, http.StatusOK, cached, middleware.GetRequestID(r.Context()))
+			return
+		}
+	}
 
 	var products []models.Product
 
@@ -39,7 +49,16 @@ func (h *ProductHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apperrors.WriteSuccess(w, http.StatusOK, products, middleware.GetRequestID(r.Context()))
+	out := make([]models.PublicProduct, 0, len(products))
+	for i := range products {
+		if products[i].IsActive {
+			out = append(out, products[i].Public())
+		}
+	}
+	if h.cache != nil && h.cache.IsEnabled() {
+		h.cache.Set(r.Context(), cacheKey, out, 60*time.Second)
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, out, middleware.GetRequestID(r.Context()))
 }
 
 func (h *ProductHandler) GetProduct(w http.ResponseWriter, r *http.Request) {
@@ -47,10 +66,10 @@ func (h *ProductHandler) GetProduct(w http.ResponseWriter, r *http.Request) {
 	var product *models.Product
 
 	product, err := h.topupSvc.GetProduct(r.Context(), id)
-	if err != nil {
+	if err != nil || product == nil || !product.IsActive {
 		apperrors.WriteError(w, http.StatusNotFound, apperrors.ErrNotFound, middleware.GetRequestID(r.Context()))
 		return
 	}
 
-	apperrors.WriteSuccess(w, http.StatusOK, product, middleware.GetRequestID(r.Context()))
+	apperrors.WriteSuccess(w, http.StatusOK, product.Public(), middleware.GetRequestID(r.Context()))
 }

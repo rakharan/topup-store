@@ -165,7 +165,8 @@ type CustomerValidationResult struct {
 func (s *TopupService) processTopupViaDigiflazz(ctx context.Context, order *models.Order, product *models.Product) (*digiflazzTopupData, error) {
 	customerNo := s.buildCustomerNo(order, product)
 	refID := order.DigiflazzRefID
-	if refID == "" {
+	if refID == "" || strings.HasPrefix(refID, "idem:") {
+		// Idempotency keys live in digiflazz_ref_id for dedupe; never send them upstream.
 		refID = order.ID
 	}
 	sign, raw := s.generateSignDebug(refID)
@@ -397,7 +398,7 @@ func (s *TopupService) CheckTransactionStatus(orderID string) (status string, sn
 
 	customerNo := s.buildCustomerNo(order, product)
 	refID := order.DigiflazzRefID
-	if refID == "" {
+	if refID == "" || strings.HasPrefix(refID, "idem:") {
 		refID = orderID
 	}
 	sign := s.generateSign(refID)

@@ -186,8 +186,9 @@ func TestCORS_Headers(t *testing.T) {
 
 	CORS(nil)(handler).ServeHTTP(w, req)
 
-	if w.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Errorf("expected CORS origin header, got %s", w.Header().Get("Access-Control-Allow-Origin"))
+	// Default-deny: no origins configured → no ACAO header.
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("expected empty CORS origin header, got %s", w.Header().Get("Access-Control-Allow-Origin"))
 	}
 }
 
