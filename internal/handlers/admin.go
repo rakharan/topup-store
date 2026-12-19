@@ -507,6 +507,29 @@ func (h *AdminHandler) SyncPricesFromDigiflazz(w http.ResponseWriter, r *http.Re
 	}, middleware.GetRequestID(r.Context()))
 }
 
+func (h *AdminHandler) GetLastSyncInfo(w http.ResponseWriter, r *http.Request) {
+	if h.auditRepo == nil {
+		apperrors.WriteSuccess(w, http.StatusOK, map[string]any{"synced": false}, middleware.GetRequestID(r.Context()))
+		return
+	}
+	action, detail, at, err := h.auditRepo.LastSyncInfo(r.Context())
+	if err != nil {
+		h.logger.Error("last sync info", slog.String("error", err.Error()))
+		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))
+		return
+	}
+	if at.IsZero() {
+		apperrors.WriteSuccess(w, http.StatusOK, map[string]any{"synced": false}, middleware.GetRequestID(r.Context()))
+		return
+	}
+	apperrors.WriteSuccess(w, http.StatusOK, map[string]any{
+		"synced":    true,
+		"action":    action,
+		"detail":    detail,
+		"synced_at": at.UTC().Format(time.RFC3339),
+	}, middleware.GetRequestID(r.Context()))
+}
+
 func (h *AdminHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 	balance := h.topupSvc.GetBalance()
 	apperrors.WriteSuccess(w, http.StatusOK, map[string]any{

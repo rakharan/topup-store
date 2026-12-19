@@ -227,6 +227,7 @@ func main() {
 		r.Delete("/{id}", admin.DeleteProduct)
 		r.Post("/sync-prices", admin.SyncPrices)
 		r.Post("/sync-all", admin.SyncPricesFromDigiflazz)
+		r.Get("/last-sync", admin.GetLastSyncInfo)
 	})
 
 	r.With(middleware.AdminAuth(cfg.AdminPassword), adminRateLimiter.Middleware).Get(cfg.AdminPath+"/balance", admin.GetBalance)

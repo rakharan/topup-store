@@ -17,7 +17,7 @@
     <main id="main-content" class="max-w-4xl mx-auto px-4 py-10">
         <a href="/jb" class="text-sm text-white/50 hover:text-primary focus-ring">← Semua akun JB</a>
         <div class="mt-4 bg-white/5 border border-white/10 rounded-xl overflow-hidden">
-            {{if .Listing.CoverURL}}<img src="{{.Listing.CoverURL}}" alt="{{.Listing.Title}}" width="1200" height="675" class="w-full max-h-96 object-cover">{{end}}
+            {{if .Listing.CoverURL}}<button type="button" class="jb-zoom block w-full cursor-zoom-in focus-ring" data-zoom-src="{{.Listing.CoverURL}}" aria-label="Perbesar cover"><img src="{{.Listing.CoverURL}}" alt="{{.Listing.Title}}" width="1200" height="675" class="w-full max-h-96 object-cover"></button>{{end}}
             <div class="p-6">
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
                     <div>
@@ -46,7 +46,7 @@
                 {{if .Listing.EvoGuns}}<h2 class="font-bold mb-2">Evo Gun</h2><div class="flex flex-wrap gap-2 mb-5">{{range .Listing.EvoGuns}}<span class="text-xs px-2 py-1 rounded bg-white/10 border border-white/10">{{.}}</span>{{end}}</div>{{end}}
                 {{if .Listing.RareBundles}}<h2 class="font-bold mb-2">Bundle Langka</h2><div class="flex flex-wrap gap-2 mb-5">{{range .Listing.RareBundles}}<span class="text-xs px-2 py-1 rounded bg-white/10 border border-white/10">{{.}}</span>{{end}}</div>{{end}}
                 {{if .Listing.BindSummary}}<h2 class="font-bold mb-2">Bind</h2><div class="flex flex-wrap gap-2 mb-5">{{range .Listing.BindSummary}}<span class="text-xs px-2 py-1 rounded bg-white/10 border border-white/10">{{.}}</span>{{end}}</div>{{end}}
-                {{if .Listing.Gallery}}<div class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">{{range .Listing.Gallery}}<img src="{{.}}" alt="Screenshot akun" width="640" height="360" class="rounded-lg w-full h-36 object-cover" loading="lazy" decoding="async">{{end}}</div>{{end}}
+                {{if .Listing.Gallery}}<p class="text-xs text-white/40 mb-2">Ketuk foto untuk memperbesar.</p><div class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">{{range .Listing.Gallery}}<button type="button" class="jb-zoom block w-full cursor-zoom-in focus-ring" data-zoom-src="{{.}}" aria-label="Perbesar screenshot"><img src="{{.}}" alt="Screenshot akun" width="640" height="360" class="rounded-lg w-full h-36 object-cover" loading="lazy" decoding="async"></button>{{end}}</div>{{end}}
                 {{if .Listing.Description}}<div class="text-white/70 whitespace-pre-line mb-6">{{.Listing.Description}}</div>{{end}}
 
                 <div class="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4 text-sm text-yellow-100/80 mb-6">
@@ -75,6 +75,10 @@
             </div>
         </div>
     </main>
+    <dialog id="jbLightbox" class="bg-transparent p-0 max-w-none max-h-none w-full h-full backdrop:bg-black/90" aria-label="Foto diperbesar">
+        <button type="button" id="jbLightboxClose" class="fixed top-3 right-3 z-10 w-11 h-11 rounded-full bg-white/10 text-white text-xl leading-none focus-ring" aria-label="Tutup">×</button>
+        <img id="jbLightboxImg" alt="Screenshot akun diperbesar" class="w-full h-full object-contain p-2">
+    </dialog>
     {{template "footer"}}
     {{template "toast"}}
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" onerror="window.qrcodeLoadFailed=true"></script>
@@ -82,6 +86,16 @@
     <script>
       const csrfToken = "{{.CSRFToken}}";
       const listingId = "{{.Listing.ID}}";
+      const jbLb = document.getElementById('jbLightbox');
+      const jbLbImg = document.getElementById('jbLightboxImg');
+      document.querySelectorAll('.jb-zoom').forEach(el => {
+        el.addEventListener('click', () => {
+          jbLbImg.src = el.getAttribute('data-zoom-src');
+          if (typeof jbLb.showModal === 'function') jbLb.showModal(); else jbLb.setAttribute('open', '');
+        });
+      });
+      document.getElementById('jbLightboxClose')?.addEventListener('click', () => jbLb.close());
+      jbLb?.addEventListener('click', (e) => { if (e.target === jbLb) jbLb.close(); });
       document.getElementById('jbBuyForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const phone = document.getElementById('jbPhone').value.trim();

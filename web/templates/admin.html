@@ -177,6 +177,7 @@
                     <button data-action="show-add-product" class="bg-primary hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">+ Add Product</button>
                 </div>
             </div>
+            <p id="lastSyncInfo" class="text-xs text-white/50 mb-4">Last sync: …</p>
 
             <div class="flex flex-col sm:flex-row gap-3 mb-6">
                 <input type="text" id="productSearch" placeholder="Cari nama, SKU..." class="flex-1 bg-white/5 border border-white/10 rounded-lg px-4 py-2 text-white placeholder-white/30 focus:border-primary focus:outline-none focus-ring">
@@ -630,6 +631,12 @@
                         <input id="jbCover" placeholder="https://contoh.com/cover.jpg atau /static/uploads/jb/..." class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
                         <input id="jbCoverFile" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="mt-2 block w-full text-sm text-white/70 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-white hover:file:bg-white/20 focus-ring">
                         <p class="text-xs text-white/40 mt-1">Upload cover (jpg/png/webp, maks 5MB) — URL hasil upload terisi otomatis.</p>
+                        <div id="jbCoverPreview" class="mt-2 hidden">
+                            <div class="relative w-40">
+                                <img id="jbCoverImg" alt="Preview cover" class="w-40 h-28 object-cover rounded-lg border border-white/10 bg-white/5" referrerpolicy="no-referrer">
+                                <button type="button" data-action="jb-cover-remove" aria-label="Hapus cover" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold leading-none focus-ring">×</button>
+                            </div>
+                        </div>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-white/70 mb-1" for="jbHandoverRef">Handover Ref / Vault Pointer (admin saja)</label>
@@ -661,6 +668,7 @@
                     <input id="jbGallery" placeholder="https://.../1.jpg, https://.../2.jpg" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
                     <input id="jbGalleryFiles" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="mt-2 block w-full text-sm text-white/70 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-white hover:file:bg-white/20 focus-ring">
                     <p class="text-xs text-white/40 mt-1">Upload gallery (boleh banyak, maks 12 total) — URL hasil upload ditambahkan otomatis.</p>
+                    <div id="jbGalleryPreview" class="mt-2 flex flex-wrap gap-2"></div>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-white/70 mb-1" for="jbDescription">Deskripsi</label>
@@ -1301,7 +1309,23 @@
         }
     }
 
+    async function loadLastSyncInfo() {
+        const el = document.getElementById('lastSyncInfo');
+        if (!el) return;
+        try {
+            const res = await fetchWithCSRF(ADMIN_PATH + '/products/last-sync');
+            const json = await res.json();
+            const d = json.data || {};
+            if (!d.synced) { el.textContent = 'Last sync: belum pernah'; return; }
+            const when = new Date(d.synced_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+            el.textContent = `Last sync: ${when} — ${d.detail || ''}`;
+        } catch (e) {
+            el.textContent = 'Last sync: gagal dimuat';
+        }
+    }
+
     async function loadProducts() {
+        loadLastSyncInfo();
         try {
             const res = await fetchWithCSRF(ADMIN_PATH + '/products');
             const json = await res.json();
@@ -1877,6 +1901,44 @@
         return Array.isArray(arr) ? arr.join(', ') : '';
     }
 
+    // Gallery/cover preview: thumbs mirror the URL inputs; × removes that URL.
+    function jbRenderCoverPreview(url) {
+        const wrap = document.getElementById('jbCoverPreview');
+        const img = document.getElementById('jbCoverImg');
+        if (!wrap || !img) return;
+        if (url) { img.src = url; wrap.classList.remove('hidden'); }
+        else { img.removeAttribute('src'); wrap.classList.add('hidden'); }
+    }
+
+    window.jbSyncGalleryPreview = function () {
+        const input = document.getElementById('jbGallery');
+        const box = document.getElementById('jbGalleryPreview');
+        if (!input || !box) return;
+        const urls = jbSplit(input.value || '');
+        box.innerHTML = urls.map((u, i) =>
+            `<div class="relative w-24">
+                <img src="${escapeHtml(u)}" alt="Foto gallery ${i + 1}" class="w-24 h-20 object-cover rounded-lg border border-white/10 bg-white/5" referrerpolicy="no-referrer">
+                <div class="text-[10px] text-white/50 truncate" title="${escapeHtml(u)}">${i + 1}. ${escapeHtml(u.split('/').pop() || u)}</div>
+                <button type="button" data-action="jb-gallery-remove" data-arg="${i}" aria-label="Hapus foto ${i + 1}" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold leading-none focus-ring">×</button>
+            </div>`).join('');
+    };
+
+    function jbRemoveGalleryAt(idx) {
+        const input = document.getElementById('jbGallery');
+        if (!input) return;
+        const urls = jbSplit(input.value || '');
+        if (idx < 0 || idx >= urls.length) return;
+        urls.splice(idx, 1);
+        input.value = urls.join(', ');
+        window.jbSyncGalleryPreview();
+    }
+
+    function jbRemoveCover() {
+        const input = document.getElementById('jbCover');
+        if (input) input.value = '';
+        jbRenderCoverPreview('');
+    }
+
     async function loadJBListings() {
         const tbody = document.getElementById('jbBody');
         if (!tbody) return;
@@ -1914,6 +1976,8 @@
         document.getElementById('jbForm').reset();
         document.getElementById('jbId').value = '';
         document.getElementById('jbStatus').value = 'available';
+        jbRenderCoverPreview('');
+        window.jbSyncGalleryPreview();
     }
 
     function editJBListing(id) {
@@ -1944,6 +2008,8 @@
         document.getElementById('jbGallery').value = jbJoin(l.gallery);
         document.getElementById('jbDescription').value = l.description || '';
         document.getElementById('jbSourceNote').value = l.source_note || '';
+        jbRenderCoverPreview(l.cover_url || '');
+        window.jbSyncGalleryPreview();
         document.getElementById('jbForm').scrollIntoView({ behavior: 'smooth' });
     }
 
@@ -1998,6 +2064,12 @@
         const form = document.getElementById('jbForm');
         if (!form) return;
 
+        const coverInput = document.getElementById('jbCover');
+        if (coverInput) coverInput.addEventListener('input', () => jbRenderCoverPreview(coverInput.value.trim()));
+
+        const galleryInput = document.getElementById('jbGallery');
+        if (galleryInput) galleryInput.addEventListener('input', () => window.jbSyncGalleryPreview());
+
         const coverFile = document.getElementById('jbCoverFile');
         if (coverFile) {
             coverFile.addEventListener('change', async () => {
@@ -2006,6 +2078,7 @@
                 try {
                     const url = await jbUploadOne(f);
                     document.getElementById('jbCover').value = url;
+                    jbRenderCoverPreview(url);
                     showToast('Cover terupload', 'success');
                 } catch (e) { showToast(e.message || 'Gagal upload cover', 'error'); }
                 coverFile.value = '';
@@ -2029,6 +2102,7 @@
                 }
                 if (urls.length) {
                     input.value = existing.concat(urls).join(', ');
+                    window.jbSyncGalleryPreview();
                     showToast(`${urls.length} foto gallery terupload`, 'success');
                 }
                 galleryFiles.value = '';
@@ -2131,6 +2205,8 @@
             case 'jb-dispute': toggleJBDispute(arg, arg2 === 'true'); break;
             case 'jb-edit': editJBListing(arg); break;
             case 'jb-delete': deleteJBListing(arg); break;
+            case 'jb-cover-remove': jbRemoveCover(); break;
+            case 'jb-gallery-remove': jbRemoveGalleryAt(parseInt(arg, 10)); break;
         }
     });
     </script>

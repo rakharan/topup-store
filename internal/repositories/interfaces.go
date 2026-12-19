@@ -81,6 +81,8 @@ type BlockedIdentityRepository interface {
 
 type AuditLogRepository interface {
 	Log(ctx context.Context, entry *AuditLogEntry) error
+	// LastSyncInfo returns the most recent price-sync audit entry (action, detail, time).
+	LastSyncInfo(ctx context.Context) (action, detail string, at time.Time, err error)
 }
 
 type AccountListingRepository interface {
