@@ -465,6 +465,7 @@ func (h *AdminHandler) SyncPrices(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	h.cache.DeleteByPrefix(r.Context(), "product")
 	h.logAudit(r.Context(), r, "sync_prices", "product", "bulk", "", fmt.Sprintf("updated=%d skipped=%d total=%d", updated, skipped, len(req.Prices)))
 	apperrors.WriteSuccess(w, http.StatusOK, map[string]any{
 		"updated":  updated,
@@ -514,7 +515,13 @@ func (h *AdminHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AdminHandler) ExportOrdersCSV(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.orderRepo.ListAllForExport(r.Context())
+	limit := 10000
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	rows, err := h.orderRepo.ListAllForExport(r.Context(), limit)
 	if err != nil {
 		h.logger.Error("export orders: failed to fetch", slog.String("error", err.Error()))
 		apperrors.WriteError(w, http.StatusInternalServerError, apperrors.ErrInternal, middleware.GetRequestID(r.Context()))

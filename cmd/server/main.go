@@ -660,8 +660,13 @@ func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentService
 						if order.Status == constants.StatusPaid {
 							return
 						}
-						if err := paymentSvc.UpdateOrderStatus(ctx, order.ID, constants.StatusPaid); err != nil {
+						claimed, err := paymentSvc.UpdateOrderStatusIf(ctx, order.ID, constants.StatusPaid, constants.StatusPending)
+						if err != nil {
 							logger.Error("midtrans poller: failed to update order to paid", slog.String("order_id", order.ID), slog.String("error", err.Error()))
+							return
+						}
+						if !claimed {
+							logger.Info("midtrans poller: order already moved by webhook/user", slog.String("order_id", order.ID))
 							return
 						}
 						paymentSvc.RecordStatusChange(ctx, order.ID, order.Status, constants.StatusPaid, "midtrans poller")
@@ -682,8 +687,13 @@ func startMidtransPoller(ctx context.Context, paymentSvc services.PaymentService
 						if txStatus == "expire" || txStatus == "cancel" {
 							newStatus = constants.StatusExpired
 						}
-						if err := paymentSvc.UpdateOrderStatus(ctx, order.ID, newStatus); err != nil {
+						claimed, err := paymentSvc.UpdateOrderStatusIf(ctx, order.ID, newStatus, constants.StatusPending)
+						if err != nil {
 							logger.Error("midtrans poller: failed to update order", slog.String("order_id", order.ID), slog.String("error", err.Error()))
+							return
+						}
+						if !claimed {
+							logger.Info("midtrans poller: order already moved", slog.String("order_id", order.ID))
 							return
 						}
 						paymentSvc.RecordStatusChange(ctx, order.ID, order.Status, newStatus, "midtrans poller")

@@ -75,7 +75,7 @@ func (s *TopupService) ProcessOrder(ctx context.Context, orderID string) error {
 
 	order, err := s.orderRepo.GetByID(ctx, orderID)
 	if err != nil {
-		if err2 := s.orderRepo.UpdateStatus(ctx, orderID, constants.StatusFailed); err2 != nil {
+		if _, err2 := s.orderRepo.UpdateStatusIf(ctx, orderID, constants.StatusFailed, constants.StatusProcessing); err2 != nil {
 			s.logger.Error("failed to mark order as failed", slog.String("order_id", orderID), slog.String("error", err2.Error()))
 		}
 		s.orderRepo.InsertStatusHistory(ctx, orderID, constants.StatusProcessing, constants.StatusFailed, "order not found")
@@ -84,7 +84,7 @@ func (s *TopupService) ProcessOrder(ctx context.Context, orderID string) error {
 
 	product, err := s.productRepo.GetByID(ctx, order.ProductID)
 	if err != nil {
-		if err2 := s.orderRepo.UpdateStatus(ctx, orderID, constants.StatusFailed); err2 != nil {
+		if _, err2 := s.orderRepo.UpdateStatusIf(ctx, orderID, constants.StatusFailed, constants.StatusProcessing); err2 != nil {
 			s.logger.Error("failed to mark order as failed", slog.String("order_id", orderID), slog.String("error", err2.Error()))
 		}
 		s.orderRepo.InsertStatusHistory(ctx, orderID, constants.StatusProcessing, constants.StatusFailed, "product not found")
@@ -609,20 +609,41 @@ func (s *TopupService) GetSupplierStatus() map[string]any {
 }
 
 func (s *TopupService) CompleteOrder(ctx context.Context, orderID, sn string) error {
-	_, err := s.orderRepo.GetByID(ctx, orderID)
+	order, err := s.orderRepo.GetByID(ctx, orderID)
 	if err != nil {
 		return err
+	}
+	claimed, err := s.orderRepo.UpdateStatusIf(ctx, orderID, constants.StatusSuccess, order.Status)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return fmt.Errorf("order %s already moved (status changed concurrently)", orderID)
 	}
 	if sn != "" {
 		if err := s.orderRepo.UpdateSerialNumber(ctx, orderID, sn); err != nil {
 			return fmt.Errorf("update serial number: %w", err)
 		}
 	}
-	return s.orderRepo.UpdateStatus(ctx, orderID, constants.StatusSuccess)
+	return nil
 }
 
 func (s *TopupService) FailOrder(ctx context.Context, orderID string) error {
-	return s.orderRepo.UpdateStatus(ctx, orderID, constants.StatusFailed)
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	if order.Status == constants.StatusSuccess || order.Status == constants.StatusCancelled || order.Status == constants.StatusExpired {
+		return fmt.Errorf("order %s terminal (%s), cannot fail", orderID, order.Status)
+	}
+	claimed, err := s.orderRepo.UpdateStatusIf(ctx, orderID, constants.StatusFailed, order.Status)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return fmt.Errorf("order %s already moved (status changed concurrently)", orderID)
+	}
+	return nil
 }
 
 type SyncResult struct {

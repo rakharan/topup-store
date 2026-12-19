@@ -110,7 +110,7 @@ func (m *mockOrderRepo) GetRecentByPhone(ctx context.Context, phone string, limi
 	return nil, nil
 }
 
-func (m *mockOrderRepo) ListAllForExport(ctx context.Context) ([]repositories.OrderExportRow, error) {
+func (m *mockOrderRepo) ListAllForExport(ctx context.Context, limit int) ([]repositories.OrderExportRow, error) {
 	return nil, nil
 }
 

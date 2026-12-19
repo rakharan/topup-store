@@ -21,13 +21,13 @@
         </div>
 
         <div class="flex gap-4 mb-6 border-b border-white/10">
-            <button id="tabOrders" onclick="switchTab('orders')" class="tab-btn px-4 py-2 text-primary border-b-2 border-primary font-medium focus-ring">Orders</button>
-            <button id="tabProducts" onclick="switchTab('products')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Products</button>
-            <button id="tabAnalytics" onclick="switchTab('analytics')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Analytics</button>
-            <button id="tabWebhooks" onclick="switchTab('webhooks')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Webhooks</button>
-            <button id="tabGrowth" onclick="switchTab('growth')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Growth</button>
-            <button id="tabDirect" onclick="switchTab('direct')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Direct Topup</button>
-            <button id="tabJB" onclick="switchTab('jb')" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">JB Akun FF</button>
+            <button id="tabOrders" data-action="tab" data-arg="orders" class="tab-btn px-4 py-2 text-primary border-b-2 border-primary font-medium focus-ring">Orders</button>
+            <button id="tabProducts" data-action="tab" data-arg="products" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Products</button>
+            <button id="tabAnalytics" data-action="tab" data-arg="analytics" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Analytics</button>
+            <button id="tabWebhooks" data-action="tab" data-arg="webhooks" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Webhooks</button>
+            <button id="tabGrowth" data-action="tab" data-arg="growth" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Growth</button>
+            <button id="tabDirect" data-action="tab" data-arg="direct" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">Direct Topup</button>
+            <button id="tabJB" data-action="tab" data-arg="jb" class="tab-btn px-4 py-2 text-white/70 hover:text-white transition focus-ring">JB Akun FF</button>
         </div>
 
         <div id="ordersTab">
@@ -46,7 +46,7 @@
                     <option value="expired">Expired</option>
                     <option value="cancelled">Cancelled</option>
                 </select>
-                <button onclick="window.location.href='{{.AdminPath}}/orders/export'" class="bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg px-4 py-2 text-white text-sm transition focus-ring whitespace-nowrap">Export CSV</button>
+                <button data-action="export-orders" class="bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg px-4 py-2 text-white text-sm transition focus-ring whitespace-nowrap">Export CSV</button>
             </div>
 
             <div class="overflow-x-auto hidden md:block">
@@ -76,7 +76,7 @@
                         </tr>
                         {{end}}
                         {{range .Orders}}
-                        <tr class="border-b border-white/5 hover:bg-white/5 order-row cursor-pointer" data-order-id="{{.ID}}" data-net-profit="{{.NetProfitIDR}}" data-status="{{.Status}}" data-search="{{.OrderNumber}} {{.ProductName}} {{.ProductGame}} {{.UserPhone}} {{.GameUID}}" onclick="if(!event.target.closest('button'))showOrderDetail('{{.ID}}')">
+                        <tr class="border-b border-white/5 hover:bg-white/5 order-row cursor-pointer" data-order-id="{{.ID}}" data-net-profit="{{.NetProfitIDR}}" data-status="{{.Status}}" data-search="{{.OrderNumber}} {{.ProductName}} {{.ProductGame}} {{.UserPhone}} {{.GameUID}}" data-action="order-detail" data-arg="{{.ID}}">
                             <td class="py-3 pr-4 font-mono text-xs">{{.OrderNumber}}</td>
                             <td class="py-3 pr-4">
                                 <div class="max-w-[180px] truncate">{{.ProductName}}</div>
@@ -100,13 +100,13 @@
                             <td class="py-3 text-white/40">{{formatWIB .CreatedAt}}</td>
                             <td class="py-3">
                                 {{if eq .Status "pending"}}
-                                <button onclick="processOrder('{{.ID}}')" class="text-primary hover:text-orange-400 text-sm focus-ring px-2 py-1 rounded">Process</button>
+                                <button data-action="process-order" data-arg="{{.ID}}" class="text-primary hover:text-orange-400 text-sm focus-ring px-2 py-1 rounded">Process</button>
                                 {{else if eq .Status "failed"}}
-                                <button onclick="retryOrder('{{.ID}}')" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
+                                <button data-action="retry-order" data-arg="{{.ID}}" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
                                 {{else if eq .Status "processing"}}
-                                <button onclick="retryOrder('{{.ID}}')" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
+                                <button data-action="retry-order" data-arg="{{.ID}}" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
                                 {{else if eq .Status "paid"}}
-                                <button onclick="retryOrder('{{.ID}}')" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
+                                <button data-action="retry-order" data-arg="{{.ID}}" class="text-blue-400 hover:text-blue-300 text-sm focus-ring px-2 py-1 rounded">Retry</button>
                                 {{end}}
                             </td>
                         </tr>
@@ -118,7 +118,7 @@
             </div>
             <div id="ordersMobileCards" class="md:hidden space-y-3">
                 {{range .Orders}}
-                <div class="bg-white/5 border border-white/10 rounded-xl p-4 order-row cursor-pointer" data-order-id="{{.ID}}" data-net-profit="{{.NetProfitIDR}}" data-status="{{.Status}}" data-search="{{.OrderNumber}} {{.ProductName}} {{.ProductGame}} {{.UserPhone}} {{.GameUID}}" onclick="if(!event.target.closest('button'))showOrderDetail('{{.ID}}')">
+                <div class="bg-white/5 border border-white/10 rounded-xl p-4 order-row cursor-pointer" data-order-id="{{.ID}}" data-net-profit="{{.NetProfitIDR}}" data-status="{{.Status}}" data-search="{{.OrderNumber}} {{.ProductName}} {{.ProductGame}} {{.UserPhone}} {{.GameUID}}" data-action="order-detail" data-arg="{{.ID}}">
                     <div class="flex items-center justify-between mb-2">
                         <span class="font-mono text-xs text-white/60">{{.OrderNumber}}</span>
                         {{if eq .Status "success"}}<span class="px-2 py-1 rounded-full text-xs bg-green-500/20 text-green-400">Berhasil</span>
@@ -139,13 +139,13 @@
                     </div>
                     <div class="flex gap-2">
                         {{if eq .Status "pending"}}
-                        <button onclick="processOrder('{{.ID}}')" class="flex-1 bg-primary/20 hover:bg-primary/30 text-primary text-sm font-medium py-2 rounded-lg transition focus-ring">Process</button>
+                        <button data-action="process-order" data-arg="{{.ID}}" class="flex-1 bg-primary/20 hover:bg-primary/30 text-primary text-sm font-medium py-2 rounded-lg transition focus-ring">Process</button>
                         {{else if eq .Status "failed"}}
-                        <button onclick="retryOrder('{{.ID}}')" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
+                        <button data-action="retry-order" data-arg="{{.ID}}" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
                         {{else if eq .Status "processing"}}
-                        <button onclick="retryOrder('{{.ID}}')" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
+                        <button data-action="retry-order" data-arg="{{.ID}}" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
                         {{else if eq .Status "paid"}}
-                        <button onclick="retryOrder('{{.ID}}')" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
+                        <button data-action="retry-order" data-arg="{{.ID}}" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Retry</button>
                         {{end}}
                     </div>
                 </div>
@@ -159,8 +159,8 @@
             <div id="ordersPagination" class="hidden flex items-center justify-between mt-4 text-sm text-white/60">
                 <div id="ordersPageInfo"></div>
                 <div class="flex gap-2">
-                    <button id="ordersPrev" onclick="changeOrdersPage(-1)" class="bg-white/10 hover:bg-white/20 px-3 py-1 rounded-lg transition focus-ring disabled:opacity-30">Prev</button>
-                    <button id="ordersNext" onclick="changeOrdersPage(1)" class="bg-white/10 hover:bg-white/20 px-3 py-1 rounded-lg transition focus-ring disabled:opacity-30">Next</button>
+                    <button id="ordersPrev" data-action="orders-page" data-arg="-1" class="bg-white/10 hover:bg-white/20 px-3 py-1 rounded-lg transition focus-ring disabled:opacity-30">Prev</button>
+                    <button id="ordersNext" data-action="orders-page" data-arg="1" class="bg-white/10 hover:bg-white/20 px-3 py-1 rounded-lg transition focus-ring disabled:opacity-30">Next</button>
                 </div>
             </div>
         </div>
@@ -173,8 +173,8 @@
                         <input type="checkbox" id="recalculatePricesOnSync" class="rounded border-white/20 bg-white/10 text-primary focus:ring-primary">
                         Recalculate prices
                     </label>
-                    <button onclick="syncFromDigiflazz()" id="syncBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Sync cost from Digiflazz</button>
-                    <button onclick="showAddProductForm()" class="bg-primary hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">+ Add Product</button>
+                    <button data-action="sync-digiflazz" id="syncBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Sync cost from Digiflazz</button>
+                    <button data-action="show-add-product" class="bg-primary hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">+ Add Product</button>
                 </div>
             </div>
 
@@ -218,7 +218,7 @@
                         <label class="block text-xs text-white/50 mb-1" for="bulkAdjustValue">Value</label>
                         <input type="number" id="bulkAdjustValue" value="0" class="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white focus:border-primary focus:outline-none focus-ring">
                     </div>
-                    <button onclick="applyBulkPriceAdjustment()" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Apply to Filtered Products</button>
+                    <button data-action="bulk-price" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Apply to Filtered Products</button>
                 </div>
             </div>
 
@@ -317,7 +317,7 @@
                     </div>
                     <div class="flex gap-3 md:col-span-2">
                         <button type="submit" class="bg-primary hover:bg-orange-600 text-white px-6 py-2 rounded-lg transition focus-ring">Save</button>
-                        <button type="button" onclick="hideProductForm()" class="bg-white/10 hover:bg-white/20 text-white px-6 py-2 rounded-lg transition focus-ring">Cancel</button>
+                        <button type="button" data-action="hide-product-form" class="bg-white/10 hover:bg-white/20 text-white px-6 py-2 rounded-lg transition focus-ring">Cancel</button>
                     </div>
                 </form>
             </div>
@@ -355,9 +355,9 @@
             <div class="flex items-center justify-between mb-6">
                 <h2 class="text-xl font-bold">Sales Analytics</h2>
                 <div class="flex gap-2">
-                    <button onclick="loadAnalytics(7)" class="analytics-period bg-white/10 hover:bg-white/20 px-3 py-1 rounded text-sm transition focus-ring" data-days="7">7D</button>
-                    <button onclick="loadAnalytics(30)" class="analytics-period bg-primary text-white px-3 py-1 rounded text-sm transition focus-ring" data-days="30">30D</button>
-                    <button onclick="loadAnalytics(90)" class="analytics-period bg-white/10 hover:bg-white/20 px-3 py-1 rounded text-sm transition focus-ring" data-days="90">90D</button>
+                    <button data-action="analytics" data-arg="7" class="analytics-period bg-white/10 hover:bg-white/20 px-3 py-1 rounded text-sm transition focus-ring" data-days="7">7D</button>
+                    <button data-action="analytics" data-arg="30" class="analytics-period bg-primary text-white px-3 py-1 rounded text-sm transition focus-ring" data-days="30">30D</button>
+                    <button data-action="analytics" data-arg="90" class="analytics-period bg-white/10 hover:bg-white/20 px-3 py-1 rounded text-sm transition focus-ring" data-days="90">90D</button>
                 </div>
             </div>
             <div id="analyticsStats" class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
@@ -446,7 +446,7 @@
             </div>
             <div class="flex items-center justify-between mb-4">
                 <h3 class="font-semibold">Referral Point Balances</h3>
-                <button onclick="loadReferralPointBalances()" class="bg-white/10 hover:bg-white/20 px-3 py-2 rounded-lg text-sm transition focus-ring">Refresh Points</button>
+                <button data-action="refresh-points" class="bg-white/10 hover:bg-white/20 px-3 py-2 rounded-lg text-sm transition focus-ring">Refresh Points</button>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
@@ -465,16 +465,16 @@
             </div>
         </div>
 
-        <div id="orderDetailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center modal-backdrop" onclick="if(event.target===this)closeOrderDetail()">
+        <div id="orderDetailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center modal-backdrop" data-action="close-order-detail-self">
             <div class="bg-dark border border-white/10 rounded-xl p-6 max-w-lg w-full mx-4 max-h-[80vh] overflow-y-auto">
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="text-lg font-bold">Order Detail</h3>
-                    <button onclick="closeOrderDetail()" class="text-white/70 hover:text-white focus-ring">&times;</button>
+                    <button data-action="close-order-detail" class="text-white/70 hover:text-white focus-ring">&times;</button>
                 </div>
                 <div id="orderDetailContent" class="space-y-3 text-sm"></div>
                 <div id="orderStatusHistory" class="mt-4 pt-4 border-t border-white/10"></div>
                 <div id="cancelSection" class="mt-4 pt-4 border-t border-white/10 hidden">
-                    <button onclick="cancelOrderAdmin()" class="w-full bg-red-600/20 hover:bg-red-600/40 text-red-400 font-semibold px-4 py-2 rounded-lg transition focus-ring border border-red-500/30">Cancel Order</button>
+                    <button data-action="cancel-order-admin" class="w-full bg-red-600/20 hover:bg-red-600/40 text-red-400 font-semibold px-4 py-2 rounded-lg transition focus-ring border border-red-500/30">Cancel Order</button>
                 </div>
                 <div id="overrideSection" class="mt-4 pt-4 border-t border-white/10 hidden">
                     <h4 class="font-semibold mb-2 text-red-400">Override Status</h4>
@@ -485,13 +485,13 @@
                             <option value="cancelled">Cancelled</option>
                         </select>
                         <input type="text" id="overrideReason" placeholder="Reason" class="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:border-primary focus:outline-none">
-                        <button onclick="overrideOrderStatus()" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Apply</button>
+                        <button data-action="override-status" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Apply</button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div id="confirmModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop" onclick="if(event.target===this)closeConfirmModal()">
+        <div id="confirmModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop" data-action="close-confirm-self">
             <div class="bg-dark border border-white/10 rounded-xl p-6 max-w-md w-full mx-4">
                 <div class="flex items-start gap-3 mb-4">
                     <div id="confirmIcon" class="w-10 h-10 rounded-full bg-yellow-500/20 text-yellow-400 flex items-center justify-center text-lg shrink-0" aria-hidden="true">!</div>
@@ -501,7 +501,7 @@
                     </div>
                 </div>
                 <div class="flex gap-3 justify-end">
-                    <button onclick="closeConfirmModal()" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Batal</button>
+                    <button data-action="close-confirm" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg text-sm transition focus-ring">Batal</button>
                     <button id="confirmActionBtn" class="px-4 py-2 rounded-lg text-sm transition focus-ring font-medium">Lanjutkan</button>
                 </div>
             </div>
@@ -668,7 +668,7 @@
                 </div>
                 <div class="flex gap-3">
                     <button type="submit" class="bg-primary hover:bg-orange-600 text-white font-semibold px-6 py-2 rounded-lg focus-ring">Simpan Listing</button>
-                    <button type="button" onclick="resetJBForm()" class="bg-white/10 hover:bg-white/20 px-6 py-2 rounded-lg focus-ring">Reset</button>
+                    <button type="button" data-action="reset-jb" class="bg-white/10 hover:bg-white/20 px-6 py-2 rounded-lg focus-ring">Reset</button>
                 </div>
             </form>
 
@@ -688,11 +688,11 @@
             </div>
         </div>
 
-        <div id="payloadModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop" onclick="if(event.target===this)closePayloadModal()">
+        <div id="payloadModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center modal-backdrop" data-action="close-payload-self">
             <div class="bg-dark border border-white/10 rounded-xl p-6 max-w-2xl w-full mx-4 max-h-[80vh] flex flex-col">
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="text-lg font-bold">Webhook Payload</h3>
-                    <button onclick="closePayloadModal()" class="text-white/70 hover:text-white focus-ring">&times;</button>
+                    <button data-action="close-payload" class="text-white/70 hover:text-white focus-ring">&times;</button>
                 </div>
                 <pre id="payloadContent" class="bg-black/50 rounded-lg p-4 text-xs font-mono text-green-400 overflow-auto flex-1"></pre>
             </div>
@@ -1182,7 +1182,7 @@
                     <td class="py-3 pr-4">Rp ${(c.min_order_idr || 0).toLocaleString('id-ID')}</td>
                     <td class="py-3 pr-4">${c.used_count || 0} / ${limit}</td>
                     <td class="py-3 pr-4 text-white/50">${formatDate(c.created_at)}</td>
-                    <td class="py-3"><button onclick="deleteReferralCode('${escapeHtml(c.id)}')" class="text-red-400 hover:text-red-300 text-sm focus-ring">Delete</button></td>
+                    <td class="py-3"><button data-action="delete-ref-code" data-arg="${escapeHtml(c.id)}" class="text-red-400 hover:text-red-300 text-sm focus-ring">Delete</button></td>
                 </tr>`;
             }).join('');
         } catch (e) {
@@ -1241,7 +1241,7 @@
                 <td class="py-3 pr-4 font-mono">${escapeHtml(b.owner_phone)}</td>
                 <td class="py-3 pr-4 text-green-400">${(b.points || 0).toLocaleString('id-ID')} pts</td>
                 <td class="py-3 pr-4 text-white/50">${b.last_earned ? formatDate(b.last_earned) : '-'}</td>
-                <td class="py-3"><button onclick="redeemReferralPoints('${escapeHtml(b.owner_phone)}', ${b.points || 0})" class="text-primary hover:text-orange-400 text-sm focus-ring">Redeem</button></td>
+                <td class="py-3"><button data-action="redeem-points" data-arg="${escapeHtml(b.owner_phone)}" data-arg2="${b.points || 0}" class="text-primary hover:text-orange-400 text-sm focus-ring">Redeem</button></td>
             </tr>`).join('');
         } catch (e) {
             showToast('Failed to load referral balances', 'error');
@@ -1445,8 +1445,8 @@
                 <td class="py-3 pr-4 text-xs text-white/60">${escapeHtml(customerNoFormatDisplay(p.customer_no_format, p.game))}</td>
                 <td class="py-3 pr-4">${p.is_active ? '<span class="px-2 py-1 rounded-full text-xs bg-green-500/20 text-green-400">Active</span>' : '<span class="px-2 py-1 rounded-full text-xs bg-gray-500/20 text-gray-400">Inactive</span>'}</td>
                 <td class="py-3">
-                    <button onclick="editProduct('${escapeHtml(p.id)}')" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Edit</button>
-                    <button onclick="deleteProduct('${escapeHtml(p.id)}')" class="text-red-400 hover:text-red-300 text-sm focus-ring">Delete</button>
+                    <button data-action="edit-product" data-arg="${escapeHtml(p.id)}" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Edit</button>
+                    <button data-action="delete-product" data-arg="${escapeHtml(p.id)}" class="text-red-400 hover:text-red-300 text-sm focus-ring">Delete</button>
                 </td>
             </tr>
         `}).join('');
@@ -1467,8 +1467,8 @@
                     <div class="text-sm ${profitClass}">Profit Rp ${profit.toLocaleString('id-ID')}</div>
                 </div>
                 <div class="flex gap-2">
-                    <button onclick="editProduct('${escapeHtml(p.id)}')" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Edit</button>
-                    <button onclick="deleteProduct('${escapeHtml(p.id)}')" class="flex-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Delete</button>
+                    <button data-action="edit-product" data-arg="${escapeHtml(p.id)}" class="flex-1 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Edit</button>
+                    <button data-action="delete-product" data-arg="${escapeHtml(p.id)}" class="flex-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 text-sm font-medium py-2 rounded-lg transition focus-ring">Delete</button>
                 </div>
             </div>
         `}).join('');
@@ -1756,7 +1756,7 @@
                 <td class="py-3 pr-4 font-mono text-xs">${escapeHtml(l.ref_id || '-')}</td>
                 <td class="py-3 pr-4 ${statusColor}">${escapeHtml(l.status)}</td>
                 <td class="py-3 pr-4 text-xs text-red-300 max-w-[200px] truncate">${escapeHtml(l.error || '-')}</td>
-                <td class="py-3"><button onclick="showPayload('${escapeHtml(l.id)}')" class="text-blue-400 hover:text-blue-300 text-xs focus-ring">View</button></td>
+                <td class="py-3"><button data-action="show-payload" data-arg="${escapeHtml(l.id)}" class="text-blue-400 hover:text-blue-300 text-xs focus-ring">View</button></td>
             </tr>`;
         }).join('');
     }
@@ -1889,16 +1889,16 @@
             tbody.innerHTML = jbListings.map(l => {
                 const margin = (l.price_idr || 0) - (l.purchase_price_idr || 0);
                 const handoverBtn = (l.status === 'paid_handover' || l.status === 'disputed')
-                    ? `<button onclick="confirmJBHandover('${escapeHtml(l.id)}')" class="text-green-400 hover:text-green-300 text-sm mr-2 focus-ring">Konfirmasi Handover</button>` : '';
+                    ? `<button data-action="jb-handover" data-arg="${escapeHtml(l.id)}" class="text-green-400 hover:text-green-300 text-sm mr-2 focus-ring">Konfirmasi Handover</button>` : '';
                 const disputeBtn = (l.status === 'paid_handover')
-                    ? `<button onclick="toggleJBDispute('${escapeHtml(l.id)}', true)" class="text-yellow-400 hover:text-yellow-300 text-sm mr-2 focus-ring">Dispute</button>`
-                    : (l.status === 'disputed' ? `<button onclick="toggleJBDispute('${escapeHtml(l.id)}', false)" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Selesai Dispute</button>` : '');
+                    ? `<button data-action="jb-dispute" data-arg="${escapeHtml(l.id)}" data-arg2="true" class="text-yellow-400 hover:text-yellow-300 text-sm mr-2 focus-ring">Dispute</button>`
+                    : (l.status === 'disputed' ? `<button data-action="jb-dispute" data-arg="${escapeHtml(l.id)}" data-arg2="false" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Selesai Dispute</button>` : '');
                 return `<tr class="border-b border-white/5 hover:bg-white/5">
                     <td class="py-3 pr-4"><div class="font-medium">${escapeHtml(l.title || '-')}</div><div class="text-xs text-white/40 font-mono">${escapeHtml(l.ff_uid || '-')} · ${escapeHtml(l.nickname || '-')}</div><div class="text-xs text-white/30">${escapeHtml(l.slug || '')}</div></td>
                     <td class="py-3 pr-4">Rp ${(l.price_idr || 0).toLocaleString('id-ID')}<div class="text-xs text-green-400">margin Rp ${margin.toLocaleString('id-ID')}</div></td>
                     <td class="py-3 pr-4 text-white/70">Rp ${(l.purchase_price_idr || 0).toLocaleString('id-ID')}</td>
                     <td class="py-3 pr-4"><span class="px-2 py-1 rounded-full text-xs bg-white/10">${escapeHtml(l.status || '-')}</span>${l.garansi_until ? `<div class="text-xs text-white/40 mt-1">garansi s/d ${escapeHtml(String(l.garansi_until).slice(0, 10))}</div>` : ''}</td>
-                    <td class="py-3 pr-4 whitespace-nowrap">${handoverBtn}${disputeBtn}<button onclick="editJBListing('${escapeHtml(l.id)}')" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Edit</button><button onclick="deleteJBListing('${escapeHtml(l.id)}')" class="text-red-400 hover:text-red-300 text-sm focus-ring">Hapus</button></td>
+                    <td class="py-3 pr-4 whitespace-nowrap">${handoverBtn}${disputeBtn}<button data-action="jb-edit" data-arg="${escapeHtml(l.id)}" class="text-blue-400 hover:text-blue-300 text-sm mr-2 focus-ring">Edit</button><button data-action="jb-delete" data-arg="${escapeHtml(l.id)}" class="text-red-400 hover:text-red-300 text-sm focus-ring">Hapus</button></td>
                 </tr>`;
             }).join('');
         } catch (e) {
@@ -2041,6 +2041,46 @@
             showToast('Failed to cancel order', 'error');
         }
     }
+
+    // Delegated actions: replaces inline onclick (no JS-string injection surface).
+    document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-action]');
+        if (!el) return;
+        const arg = el.dataset.arg || '';
+        const arg2 = el.dataset.arg2 || '';
+        switch (el.dataset.action) {
+            case 'tab': switchTab(arg); break;
+            case 'export-orders': window.location.href = ADMIN_PATH + '/orders/export'; break;
+            case 'order-detail': if (!e.target.closest('button')) showOrderDetail(arg); break;
+            case 'process-order': processOrder(arg); break;
+            case 'retry-order': retryOrder(arg); break;
+            case 'orders-page': changeOrdersPage(parseInt(arg, 10)); break;
+            case 'sync-digiflazz': syncFromDigiflazz(); break;
+            case 'show-add-product': showAddProductForm(); break;
+            case 'bulk-price': applyBulkPriceAdjustment(); break;
+            case 'hide-product-form': hideProductForm(); break;
+            case 'analytics': loadAnalytics(parseInt(arg, 10)); break;
+            case 'refresh-points': loadReferralPointBalances(); break;
+            case 'close-order-detail-self': if (e.target === el) closeOrderDetail(); break;
+            case 'close-order-detail': closeOrderDetail(); break;
+            case 'cancel-order-admin': cancelOrderAdmin(); break;
+            case 'override-status': overrideOrderStatus(); break;
+            case 'close-confirm-self': if (e.target === el) closeConfirmModal(); break;
+            case 'close-confirm': closeConfirmModal(); break;
+            case 'reset-jb': resetJBForm(); break;
+            case 'close-payload-self': if (e.target === el) closePayloadModal(); break;
+            case 'close-payload': closePayloadModal(); break;
+            case 'delete-ref-code': deleteReferralCode(arg); break;
+            case 'redeem-points': redeemReferralPoints(arg, parseInt(arg2, 10) || 0); break;
+            case 'edit-product': editProduct(arg); break;
+            case 'delete-product': deleteProduct(arg); break;
+            case 'show-payload': showPayload(arg); break;
+            case 'jb-handover': confirmJBHandover(arg); break;
+            case 'jb-dispute': toggleJBDispute(arg, arg2 === 'true'); break;
+            case 'jb-edit': editJBListing(arg); break;
+            case 'jb-delete': deleteJBListing(arg); break;
+        }
+    });
     </script>
 </body>
 </html>{{end}}

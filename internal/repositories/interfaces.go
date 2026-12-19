@@ -29,7 +29,7 @@ type OrderRepository interface {
 	ExpireOldPending(ctx context.Context) ([]models.Order, error)
 	GetPendingOrdersOlderThan(ctx context.Context, age time.Duration) ([]models.Order, error)
 	GetRecentByPhone(ctx context.Context, phone string, limit int) ([]models.Order, error)
-	ListAllForExport(ctx context.Context) ([]OrderExportRow, error)
+	ListAllForExport(ctx context.Context, limit int) ([]OrderExportRow, error)
 	GetDailyRevenue(ctx context.Context, startDate, endDate time.Time) ([]DailyRevenue, error)
 	GetTopGamesByRevenue(ctx context.Context, startDate, endDate time.Time) ([]GameStats, error)
 	GetOverallStats(ctx context.Context, startDate, endDate time.Time) (*OverallStats, error)

@@ -406,14 +406,18 @@ type OrderExportRow struct {
 	CreatedAt    time.Time
 }
 
-func (r *PGOrderRepository) ListAllForExport(ctx context.Context) ([]OrderExportRow, error) {
+func (r *PGOrderRepository) ListAllForExport(ctx context.Context, limit int) ([]OrderExportRow, error) {
+	if limit <= 0 {
+		limit = 10000
+	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT o.order_number, o.id, COALESCE(p.game,''), COALESCE(p.name,''), o.game_uid, o.game_server, o.user_phone,
 		       o.amount_idr, o.status, COALESCE(o.serial_number, ''), o.channel, o.created_at
 		FROM orders o
 		LEFT JOIN products p ON o.product_id = p.id
 		ORDER BY o.created_at DESC
-	`)
+		LIMIT $1
+	`, limit)
 	if err != nil {
 		return nil, err
 	}

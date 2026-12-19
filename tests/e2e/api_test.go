@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,11 +112,14 @@ func TestOrderFlow(t *testing.T) {
 	})
 
 	t.Run("create order with invalid data", func(t *testing.T) {
-		// First get CSRF token from homepage
-		resp, err := http.Get(ts.Server.URL + "/")
+		// CSRF tokens are session-bound: need cookie jar from /order page.
+		jar, _ := cookiejar.New(nil)
+		client := &http.Client{Jar: jar}
+		resp, err := client.Get(ts.Server.URL + "/order")
 		require.NoError(t, err)
 		csrfToken := resp.Header.Get("X-CSRF-Token")
 		resp.Body.Close()
+		require.NotEmpty(t, csrfToken)
 
 		payload := map[string]interface{}{
 			"game":     "invalid_game",
@@ -127,12 +131,12 @@ func TestOrderFlow(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-CSRF-Token", csrfToken)
 
-		resp, err = http.DefaultClient.Do(req)
+		resp, err = client.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
 
-		// CSRF middleware may reject before validation, so accept 400 or 403
-		assert.Contains(t, []int{http.StatusBadRequest, http.StatusForbidden}, resp.StatusCode)
+		// Cookie+token valid → handler validation rejects invalid game (400).
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 }
 
@@ -171,7 +175,8 @@ func TestWebhookEndpoints(t *testing.T) {
 		require.NoError(t, err)
 		defer resp.Body.Close()
 
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		// Fail-closed: unsigned webhook rejected (401).
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	})
 }
 

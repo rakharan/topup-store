@@ -64,7 +64,11 @@ func SetupTestServer(t testing.TB) *TestServer {
 	// Drop and recreate schema for clean state
 	_, _ = pool.Exec(ctx, "DROP SCHEMA IF EXISTS public CASCADE")
 	_, _ = pool.Exec(ctx, "CREATE SCHEMA public")
-	_, _ = pool.Exec(ctx, "GRANT ALL ON SCHEMA public TO topup")
+	var currentUser string
+	_ = pool.QueryRow(ctx, "SELECT current_user").Scan(&currentUser)
+	if currentUser != "" {
+		_, _ = pool.Exec(ctx, fmt.Sprintf("GRANT ALL ON SCHEMA public TO %s", currentUser))
+	}
 	_, _ = pool.Exec(ctx, "GRANT ALL ON SCHEMA public TO public")
 
 	m, err := migrate.New("file://migrations", dsn)
@@ -96,7 +100,7 @@ func SetupTestServer(t testing.TB) *TestServer {
 	orders := handlers.NewOrderHandler(paymentSvc, topupSvc, notifySvc, blockedIdentityRepo, referralCodeRepo, listingRepo, pool, ctx, logger)
 	products := handlers.NewProductHandler(topupSvc, cacheStore, logger)
 	_ = handlers.NewAdminHandler(paymentSvc, topupSvc, notifySvc, productRepo, webhookRepo, orderRepo, blockedIdentityRepo, referralCodeRepo, listingRepo, nil, cacheStore, webhookRetrySvc, "test-admin-pass", pool, logger)
-	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, listingRepo, webhookRepo, "", "", "", "", ctx, logger)
+	webhook := handlers.NewWebhookHandler(paymentSvc, topupSvc, notifySvc, listingRepo, webhookRepo, "", "test-user", "test-key", "test-webhook-secret", ctx, logger)
 	pages := handlers.NewPageHandler(orderRepo, topupSvc, paymentSvc, notifySvc, listingRepo, "", "test-admin-pass", "/admin", "", false, false, "", "info", logger)
 
 	r := chi.NewRouter()
@@ -120,6 +124,7 @@ func SetupTestServer(t testing.TB) *TestServer {
 	r.Handle("/static/*", http.StripPrefix("/static/", fs))
 
 	r.Get("/", pages.Home)
+	r.With(csrfMW).Get("/order", pages.OrderForm)
 	r.Get("/api/products", products.ListProducts)
 	r.Get("/api/products/{id}", products.GetProduct)
 	r.With(csrfMW).Post("/api/orders", orders.CreateOrder)
