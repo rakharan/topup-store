@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,20 @@ type OrderHandler struct {
 	pool                *pgxpool.Pool
 	rootCtx             context.Context
 	logger              *slog.Logger
+	validateCacheMu     sync.Mutex
+	validateCache       map[string]validateCacheEntry
+}
+
+// ponytail: cek-ID result cache is in-process and capped; move to Redis when
+// the app runs multi-instance, otherwise each replica re-queries the supplier.
+const (
+	validateCacheTTL     = 5 * time.Minute
+	validateCacheMaxSize = 500
+)
+
+type validateCacheEntry struct {
+	result    *services.CustomerValidationResult
+	expiresAt time.Time
 }
 
 func NewOrderHandler(paymentSvc services.PaymentServiceInterface, topupSvc services.TopupServiceInterface, notifySvc services.NotifyServiceInterface, blockedIdentityRepo repositories.BlockedIdentityRepository, referralCodeRepo repositories.ReferralCodeRepository, listingRepo repositories.AccountListingRepository, pool *pgxpool.Pool, rootCtx context.Context, logger *slog.Logger) *OrderHandler {
@@ -380,6 +395,7 @@ func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 			"order_type":         order.OrderType,
 			"listing_id":         order.ListingID,
 			"product_id":         order.ProductID,
+			"product_game":       "",
 			"user_phone":         order.UserPhone,
 			"game_uid":           order.GameUID,
 			"game_server":        order.GameServer,
@@ -393,6 +409,13 @@ func (h *OrderHandler) GetOrder(w http.ResponseWriter, r *http.Request) {
 			"payment_expires_at": nil,
 			"snap_token":         "",
 			"snap_redirect_url":  "",
+		}
+		// "Beli lagi" needs the game slug; product read is best-effort so a
+		// missing product never breaks the status page.
+		if order.OrderType != constants.OrderTypeJBAccount && h.topupSvc != nil && order.ProductID != "" {
+			if product, err := h.topupSvc.GetProduct(r.Context(), order.ProductID); err == nil && product != nil {
+				response["product_game"] = product.Game
+			}
 		}
 		if order.Status == constants.StatusPending {
 			response["payment_expires_at"] = order.CreatedAt.Add(30 * time.Minute)
@@ -705,6 +728,84 @@ func (h *OrderHandler) PublicLoyalty(w http.ResponseWriter, r *http.Request) {
 	apperrors.WriteSuccess(w, http.StatusOK, map[string]any{"points": balance, "codes": views}, middleware.GetRequestID(r.Context()))
 }
 
+// ValidateCustomer is the public "Cek ID" helper: same shape rules as order
+// create, then a supplier inquiry. Advisory only — order create still validates
+// on its own, so a supplier outage here never blocks checkout.
+func (h *OrderHandler) ValidateCustomer(w http.ResponseWriter, r *http.Request) {
+	game := strings.TrimSpace(r.URL.Query().Get("game"))
+	uid := strings.TrimSpace(r.URL.Query().Get("game_uid"))
+	server := strings.TrimSpace(r.URL.Query().Get("game_server"))
+
+	if err := validateGameTarget(game, uid, server); err != nil {
+		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("input", err.Error()), middleware.GetRequestID(r.Context()))
+		return
+	}
+	if h.topupSvc == nil {
+		apperrors.WriteError(w, http.StatusServiceUnavailable, apperrors.NewError("SERVICE_UNAVAILABLE", "gagal mengecek ID"), middleware.GetRequestID(r.Context()))
+		return
+	}
+
+	key := game + "|" + uid + "|" + server
+	if cached := h.getValidateCache(key); cached != nil {
+		apperrors.WriteSuccess(w, http.StatusOK, validationView(cached), middleware.GetRequestID(r.Context()))
+		return
+	}
+
+	result, err := h.topupSvc.ValidateCustomer(r.Context(), game, uid, server)
+	if err != nil && result == nil {
+		h.logger.Warn("validate customer: supplier check failed",
+			slog.String("game", game),
+			slog.String("error", err.Error()),
+		)
+		apperrors.WriteError(w, http.StatusBadGateway, apperrors.NewError("SUPPLIER_ERROR", "gagal mengecek ID"), middleware.GetRequestID(r.Context()))
+		return
+	}
+	if result == nil {
+		result = &services.CustomerValidationResult{Checked: false, Valid: true}
+	}
+	h.setValidateCache(key, result)
+	apperrors.WriteSuccess(w, http.StatusOK, validationView(result), middleware.GetRequestID(r.Context()))
+}
+
+// validationView never leaks anything beyond the four supplier fields.
+func validationView(v *services.CustomerValidationResult) map[string]any {
+	return map[string]any{
+		"checked": v.Checked,
+		"valid":   v.Valid,
+		"message": v.Message,
+		"sn":      v.SN,
+	}
+}
+
+func (h *OrderHandler) getValidateCache(key string) *services.CustomerValidationResult {
+	h.validateCacheMu.Lock()
+	defer h.validateCacheMu.Unlock()
+	entry, ok := h.validateCache[key]
+	if !ok || time.Now().After(entry.expiresAt) {
+		delete(h.validateCache, key)
+		return nil
+	}
+	return entry.result
+}
+
+func (h *OrderHandler) setValidateCache(key string, result *services.CustomerValidationResult) {
+	h.validateCacheMu.Lock()
+	defer h.validateCacheMu.Unlock()
+	if h.validateCache == nil {
+		h.validateCache = make(map[string]validateCacheEntry)
+	}
+	now := time.Now()
+	for k, entry := range h.validateCache {
+		if now.After(entry.expiresAt) {
+			delete(h.validateCache, k)
+		}
+	}
+	if len(h.validateCache) >= validateCacheMaxSize {
+		return
+	}
+	h.validateCache[key] = validateCacheEntry{result: result, expiresAt: now.Add(validateCacheTTL)}
+}
+
 func (h *OrderHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	order, err := h.paymentSvc.GetOrder(r.Context(), id)
@@ -837,6 +938,43 @@ var (
 	rePhone       = regexp.MustCompile(`^(0|62)\d{8,13}$`)
 )
 
+// validateGameTarget checks game + UID + server shape. Shared by order create
+// and the public "Cek ID" endpoint so both apply identical rules.
+func validateGameTarget(game, uid, server string) error {
+	if !constants.ValidGames[game] {
+		return &validationError{field: "game", message: "unsupported game"}
+	}
+	if uid == "" {
+		return &validationError{field: "game_uid", message: "is required"}
+	}
+	if constants.ServerRequiredGames[game] {
+		if server == "" {
+			return &validationError{field: "game_server", message: "is required for this game"}
+		}
+		if game == constants.GameMobileLegends {
+			if !reNumericPair.MatchString(uid + "|" + server) {
+				return &validationError{field: "game_uid", message: "must be numeric|numeric format (e.g. 12345|1234)"}
+			}
+		} else {
+			if !reNumeric.MatchString(uid) {
+				return &validationError{field: "game_uid", message: "must be numeric"}
+			}
+			if !reServerCode.MatchString(server) {
+				return &validationError{field: "game_server", message: "must be 2-32 letters, numbers, underscore, or dash"}
+			}
+		}
+	} else if game == constants.GamePulsa || game == constants.GameGopay {
+		if !rePhone.MatchString(uid) {
+			return &validationError{field: "game_uid", message: "must be valid Indonesian phone (08xxx or 628xxx, 10-15 digits)"}
+		}
+	} else {
+		if !reNumeric.MatchString(uid) {
+			return &validationError{field: "game_uid", message: "must be numeric"}
+		}
+	}
+	return nil
+}
+
 func validateOrderInput(req struct {
 	Game       string `json:"game"`
 	GameUID    string `json:"game_uid"`
@@ -845,37 +983,8 @@ func validateOrderInput(req struct {
 	ItemQty    int    `json:"item_qty"`
 	Phone      string `json:"phone"`
 }) error {
-	if !constants.ValidGames[req.Game] {
-		return &validationError{field: "game", message: "unsupported game"}
-	}
-	if req.GameUID == "" {
-		return &validationError{field: "game_uid", message: "is required"}
-	}
-	if constants.ServerRequiredGames[req.Game] {
-		if req.GameServer == "" {
-			return &validationError{field: "game_server", message: "is required for this game"}
-		}
-		if req.Game == constants.GameMobileLegends {
-			combined := req.GameUID + "|" + req.GameServer
-			if !reNumericPair.MatchString(combined) {
-				return &validationError{field: "game_uid", message: "must be numeric|numeric format (e.g. 12345|1234)"}
-			}
-		} else {
-			if !reNumeric.MatchString(req.GameUID) {
-				return &validationError{field: "game_uid", message: "must be numeric"}
-			}
-			if !reServerCode.MatchString(req.GameServer) {
-				return &validationError{field: "game_server", message: "must be 2-32 letters, numbers, underscore, or dash"}
-			}
-		}
-	} else if req.Game == constants.GamePulsa || req.Game == constants.GameGopay {
-		if !rePhone.MatchString(req.GameUID) {
-			return &validationError{field: "game_uid", message: "must be valid Indonesian phone (08xxx or 628xxx, 10-15 digits)"}
-		}
-	} else {
-		if !reNumeric.MatchString(req.GameUID) {
-			return &validationError{field: "game_uid", message: "must be numeric"}
-		}
+	if err := validateGameTarget(req.Game, req.GameUID, req.GameServer); err != nil {
+		return err
 	}
 	if !rePhone.MatchString(req.Phone) {
 		return &validationError{field: "phone", message: "must be valid Indonesian number (08xxx or 628xxx, 10-15 digits)"}

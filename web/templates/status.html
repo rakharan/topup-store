@@ -290,6 +290,17 @@
             const serialNumber = order.serial_number ? safeText(order.serial_number) : '';
             const qrisUrl = order.qris_url && order.qris_url.startsWith('https://') ? safeText(order.qris_url) : '';
             const snapRedirectURL = order.snap_redirect_url && order.snap_redirect_url.startsWith('https://') ? safeText(order.snap_redirect_url) : '';
+            // "Beli lagi" only for topup orders with a known game slug; JB has no
+            // product to re-order and never gets a topup deep link.
+            const buyAgainUrl = (order.order_type !== 'jb_account' && order.product_game && order.product_id)
+                ? '/order?' + new URLSearchParams({
+                    game: order.product_game,
+                    product: order.product_id,
+                    uid: order.game_uid || '',
+                    server: order.game_server || '',
+                    phone: order.user_phone || '',
+                }).toString()
+                : '';
 
             result.innerHTML = `
                 <div class="animate-fade-in">
@@ -309,6 +320,11 @@
                         ${paymentExpiryLabel ? `<div class="flex justify-between"><span class="text-white/70">Batas Bayar</span><span class="${paymentExpired ? 'text-red-400' : 'text-yellow-400'}">${safeText(paymentExpiryLabel)}</span></div>` : ''}
                         ${serialNumber ? `<div class="flex justify-between"><span class="text-white/70">Serial Number</span><span class="font-mono">${serialNumber}</span></div>` : ''}
                     </div>
+                    ${buyAgainUrl ? `
+                        <div class="mt-4 pt-4 border-t border-white/10 text-center">
+                            <a href="${safeText(buyAgainUrl)}" class="inline-block bg-white/10 hover:bg-white/20 text-white font-semibold px-6 py-2 rounded-lg transition focus-ring">Beli Lagi</a>
+                        </div>
+                    ` : ''}
                     ${order.status === 'success' ? `
                         <div class="mt-4 pt-4 border-t border-white/10 text-center">
                             <button onclick="window.print()" class="inline-block bg-white/10 hover:bg-white/20 text-white font-semibold px-6 py-2 rounded-lg transition focus-ring">Cetak / Simpan PDF Invoice</button>

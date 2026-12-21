@@ -17,6 +17,7 @@ import (
 
 	"github.com/topup-store/internal/cache"
 	"github.com/topup-store/internal/models"
+	"github.com/topup-store/internal/services"
 )
 
 var testLogger = slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -201,6 +202,128 @@ func TestPublicLoyalty_NoRepo(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"points":0`) {
 		t.Errorf("expected points 0, got %s", w.Body.String())
+	}
+}
+
+func TestValidateCustomerHandler(t *testing.T) {
+	tests := []struct {
+		name      string
+		query     string
+		result    *services.CustomerValidationResult
+		err       error
+		wantCode  int
+		wantValid bool
+	}{
+		{
+			name:     "unsupported game",
+			query:    "?game=valorant&game_uid=12345678",
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:     "missing server for mobile legends",
+			query:    "?game=mobile_legends&game_uid=12345",
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:      "valid uid",
+			query:     "?game=free_fire&game_uid=12345678",
+			result:    &services.CustomerValidationResult{Checked: true, Valid: true, SN: "PlayerOne"},
+			wantCode:  http.StatusOK,
+			wantValid: true,
+		},
+		{
+			name:      "invalid uid",
+			query:     "?game=free_fire&game_uid=12345678",
+			result:    &services.CustomerValidationResult{Checked: true, Valid: false, Message: "UID tidak ditemukan"},
+			wantCode:  http.StatusOK,
+			wantValid: false,
+		},
+		{
+			name:      "no validation sku for game",
+			query:     "?game=free_fire&game_uid=12345678",
+			result:    &services.CustomerValidationResult{Checked: false, Valid: true},
+			wantCode:  http.StatusOK,
+			wantValid: true,
+		},
+		{
+			name:     "supplier down",
+			query:    "?game=free_fire&game_uid=12345678",
+			err:      errors.New("digiflazz timeout"),
+			wantCode: http.StatusBadGateway,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &OrderHandler{
+				topupSvc: &mockTopupService{validateResult: tt.result, validateErr: tt.err},
+				logger:   testLogger,
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/validate-customer"+tt.query, nil)
+			w := httptest.NewRecorder()
+
+			h.ValidateCustomer(w, req)
+
+			if w.Code != tt.wantCode {
+				t.Fatalf("expected %d, got %d body %s", tt.wantCode, w.Code, w.Body.String())
+			}
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var resp struct {
+				Data struct {
+					Checked bool `json:"checked"`
+					Valid   bool `json:"valid"`
+				} `json:"data"`
+			}
+			if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+				t.Fatalf("failed to decode response: %v", err)
+			}
+			if resp.Data.Valid != tt.wantValid {
+				t.Errorf("expected valid=%v, got %v", tt.wantValid, resp.Data.Valid)
+			}
+		})
+	}
+}
+
+// A repeated tap must not spend another supplier inquiry.
+func TestValidateCustomerHandler_CachesRepeat(t *testing.T) {
+	topup := &mockTopupService{
+		validateResult: &services.CustomerValidationResult{Checked: true, Valid: true},
+	}
+	h := &OrderHandler{topupSvc: topup, logger: testLogger}
+
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/validate-customer?game=free_fire&game_uid=87654321", nil)
+		w := httptest.NewRecorder()
+		h.ValidateCustomer(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("call %d: expected 200, got %d", i, w.Code)
+		}
+	}
+	if topup.validateCalls != 1 {
+		t.Errorf("expected 1 supplier call, got %d", topup.validateCalls)
+	}
+}
+
+// Negative results must be cached too — otherwise mashing the button is free.
+func TestValidateCustomerHandler_CachesNegative(t *testing.T) {
+	topup := &mockTopupService{
+		validateResult: &services.CustomerValidationResult{Checked: true, Valid: false, Message: "tidak valid"},
+		validateErr:    errors.New("tidak valid"),
+	}
+	h := &OrderHandler{topupSvc: topup, logger: testLogger}
+
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/validate-customer?game=free_fire&game_uid=11111111", nil)
+		w := httptest.NewRecorder()
+		h.ValidateCustomer(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("call %d: expected 200, got %d body %s", i, w.Code, w.Body.String())
+		}
+	}
+	if topup.validateCalls != 1 {
+		t.Errorf("expected 1 supplier call, got %d", topup.validateCalls)
 	}
 }
 

@@ -190,11 +190,17 @@ func main() {
 		if cacheStore != nil && cacheStore.Client() != nil {
 			orderRateLimiter.WithRedis(cacheStore.Client())
 		}
+		// Separate limiter: a cek-ID tap must not eat the buyer's order quota.
+		validateLimiter := middleware.NewRateLimiter(10, time.Minute)
+		if cacheStore != nil && cacheStore.Client() != nil {
+			validateLimiter.WithRedis(cacheStore.Client())
+		}
 		r.With(orderRateLimiter.Middleware, csrfMW).Post("/orders", orders.CreateOrder)
 		r.Get("/orders/{id}", orders.GetOrder)
 		r.Post("/orders/lookup", orders.LookupOrder)
 		r.Get("/orders/recent", orders.RecentOrders)
 		r.With(orderRateLimiter.Middleware).Get("/referral/points", orders.PublicLoyalty)
+		r.With(validateLimiter.Middleware).Get("/validate-customer", orders.ValidateCustomer)
 		r.With(csrfMW).Post("/orders/{id}/cancel", orders.CancelOrder)
 		r.Get("/products", products.ListProducts)
 		r.Get("/products/{id}", products.GetProduct)

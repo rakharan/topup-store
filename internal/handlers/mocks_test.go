@@ -129,6 +129,9 @@ type mockTopupService struct {
 	listAllProductsErr     error
 	processOrderErr        error
 	processOrderCalls      int
+	validateResult         *services.CustomerValidationResult
+	validateErr            error
+	validateCalls          int
 }
 
 func (m *mockTopupService) GetProduct(ctx context.Context, id string) (*models.Product, error) {
@@ -153,7 +156,8 @@ func (m *mockTopupService) ProcessOrder(ctx context.Context, orderID string) err
 }
 
 func (m *mockTopupService) ValidateCustomer(ctx context.Context, game, gameUID, gameServer string) (*services.CustomerValidationResult, error) {
-	return nil, nil
+	m.validateCalls++
+	return m.validateResult, m.validateErr
 }
 
 func (m *mockTopupService) FetchDigiflazzPrices(ctx context.Context) ([]services.DigiflazzPrice, error) {

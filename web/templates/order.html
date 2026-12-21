@@ -45,30 +45,9 @@
             <div id="uidGuide" class="hidden bg-white/5 border border-white/10 rounded-xl p-4">
                 <h3 class="text-sm font-semibold text-white mb-3 flex items-center gap-2">
                     <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    Cara Masukkan UID
+                    Cara Cek UID
                 </h3>
-                <div class="space-y-2 text-sm">
-                    <div class="flex items-start gap-2">
-                        <span class="text-yellow-400 font-bold min-w-[16px]">🔥</span>
-                        <div><span class="text-white/70">Free Fire:</span> Masukkan angka UID saja di kolom di bawah</div>
-                    </div>
-                    <div class="flex items-start gap-2">
-                        <span class="text-blue-400 font-bold min-w-[16px]">🎮</span>
-                        <div><span class="text-white/70">Mobile Legends:</span> Isi <span class="text-white">Game UID</span> dan <span class="text-white">Server ID</span> di kolom terpisah</div>
-                    </div>
-                    <div class="flex items-start gap-2">
-                        <span class="text-orange-400 font-bold min-w-[16px]">🎯</span>
-                        <div><span class="text-white/70">PUBG Mobile:</span> Masukkan angka UID saja di kolom di bawah</div>
-                    </div>
-                    <div class="flex items-start gap-2">
-                        <span class="text-cyan-400 font-bold min-w-[16px]">*</span>
-                        <div><span class="text-white/70">HoYo games:</span> Isi UID dan Server di kolom terpisah. Sistem mengirim format UID|Server.</div>
-                    </div>
-                    <div class="flex items-start gap-2">
-                        <span class="text-green-400 font-bold min-w-[16px]">📱</span>
-                        <div><span class="text-white/70">Pulsa:</span> Masukkan nomor HP tujuan (format 08xxx atau 628xxx).</div>
-                    </div>
-                </div>
+                <p id="uidGuideText" class="text-sm text-white/70"></p>
             </div>
             <div>
                 <label class="block text-sm font-medium text-white/70 mb-1" for="product">Paket</label>
@@ -77,11 +56,22 @@
                 </select>
                 <span id="productError" class="field-error hidden text-red-400 text-xs mt-1 block"></span>
             </div>
+            <div id="savedAccounts" class="hidden">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-medium text-white/60">Akun tersimpan</span>
+                    <button type="button" id="clearSavedAccounts" class="text-xs text-white/40 hover:text-red-400 focus-ring">Hapus data tersimpan</button>
+                </div>
+                <div id="savedAccountsList" class="flex flex-wrap gap-2"></div>
+            </div>
             <div id="uidGroup">
                 <label class="block text-sm font-medium text-white/70 mb-1" for="gameUid" id="gameUidLabel">Game UID</label>
-                <input type="text" id="gameUid" name="game_uid" placeholder="Masukkan UID" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" required aria-describedby="uidHint" class="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-white/30 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/50 focus-ring">
+                <div class="flex gap-2">
+                    <input type="text" id="gameUid" name="game_uid" placeholder="Masukkan UID" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" required aria-describedby="uidHint" class="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-white/30 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/50 focus-ring">
+                    <button type="button" id="cekIdBtn" disabled class="shrink-0 bg-white/10 hover:bg-white/20 disabled:bg-white/5 disabled:text-white/30 disabled:cursor-not-allowed text-white font-semibold px-4 py-3 rounded-lg transition focus-ring min-h-[48px]">Cek ID</button>
+                </div>
                 <span id="gameUidError" class="field-error hidden text-red-400 text-xs mt-1 block"></span>
                 <p class="text-xs text-white/40 mt-1" id="uidHint">Pilih game terlebih dahulu</p>
+                <p id="cekIdResult" class="hidden text-xs mt-1" role="status" aria-live="polite"></p>
             </div>
             <div id="serverGroup" class="hidden">
                 <label class="block text-sm font-medium text-white/70 mb-1" for="gameServer">Server ID</label>
@@ -380,15 +370,19 @@
         preview.classList.remove('hidden');
     }
 
-    document.getElementById("gameUid").addEventListener("blur", () => { validateGameUid(); updateSubmitButton(); });
+    document.getElementById("gameUid").addEventListener("blur", () => { validateGameUid(); updateSubmitButton(); updateCekIdButton(); });
     document.getElementById("gameUid").addEventListener("input", () => {
+        resetCekId();
         updateOrderPreview();
         updateSubmitButton();
+        updateCekIdButton();
     });
-    document.getElementById("gameServer").addEventListener("blur", () => { validateGameServer(); updateSubmitButton(); });
+    document.getElementById("gameServer").addEventListener("blur", () => { validateGameServer(); updateSubmitButton(); updateCekIdButton(); });
     document.getElementById("gameServer").addEventListener("input", () => {
+        resetCekId();
         updateOrderPreview();
         updateSubmitButton();
+        updateCekIdButton();
     });
     document.getElementById("phone").addEventListener("blur", () => { validatePhone(); updateSubmitButton(); });
     document.getElementById("phone").addEventListener("input", () => {
@@ -444,11 +438,97 @@
     }
 
     const uidGuide = document.getElementById("uidGuide");
+    const uidGuideText = document.getElementById("uidGuideText");
+    const cekIdBtn = document.getElementById("cekIdBtn");
+    const cekIdResult = document.getElementById("cekIdResult");
+
+    // Only the selected game's row shows — a full list is noise on a phone.
+    const uidGuideSteps = {
+        free_fire: "Buka Free Fire → tap profil di kiri atas → salin angka UID di bawah foto akun.",
+        pubg_mobile: "Buka PUBG Mobile → tap foto profil di pojok kiri atas → salin angka UID (bukan nama).",
+        mobile_legends: "Buka Mobile Legends → tap foto profil → salin UID. Server ID ada di samping UID (contoh: 1234).",
+        genshin_impact: "Buka Genshin Impact → menu Paimon → kartu profil → salin UID. Server: asia, america, europe, atau tw_hk_mo.",
+        honkai_star_rail: "Buka Honkai: Star Rail → menu utama → profil → salin UID. Server: asia, america, europe, atau tw_hk_mo.",
+        zenless_zone_zero: "Buka Zenless Zone Zero → menu → profil → salin UID. Server: asia, america, europe, atau tw_hk_mo.",
+        honkai_impact_3: "Buka Honkai Impact 3 → profil pemain → salin UID. Server: asia, america, europe, atau tw_hk_mo.",
+        pulsa: "Masukkan nomor HP tujuan (format 08xxx atau 628xxx).",
+        gopay: "Masukkan nomor HP tujuan GoPay (format 08xxx atau 628xxx).",
+    };
+
+    function setCekIdMessage(text, tone) {
+        cekIdResult.textContent = text;
+        cekIdResult.className = 'text-xs mt-1 ' + (
+            tone === 'ok' ? 'text-green-400' :
+            tone === 'bad' ? 'text-red-400' :
+            'text-white/50'
+        );
+    }
+
+    function resetCekId() {
+        cekIdResult.classList.add('hidden');
+        cekIdResult.textContent = '';
+    }
+
+    // Button only opens once UID + server shape pass, so a tap never 400s.
+    // Silent check — validateGameUid/Server paint errors, this must not.
+    function isGameTargetValid() {
+        const game = gameSelect.value;
+        if (!game) return false;
+        const uid = document.getElementById("gameUid").value.trim();
+        const server = document.getElementById("gameServer").value.trim();
+        if (isPhoneGame(game)) return /^0\d{8,13}$/.test(uid.replace(/[+\s]/g, '').replace(/^62/, '0'));
+        if (!/^\d{4,}$/.test(uid)) return false;
+        if (serverGroup.classList.contains('hidden')) return true;
+        if (game === 'mobile_legends') return /^\d+$/.test(server);
+        if (hoyoGames.has(game)) return /^[A-Za-z0-9_-]{2,32}$/.test(server);
+        return !!server;
+    }
+
+    function updateCekIdButton() {
+        cekIdBtn.disabled = !isGameTargetValid();
+    }
+
+    async function cekId() {
+        const game = gameSelect.value;
+        const uid = document.getElementById("gameUid").value.trim();
+        const server = document.getElementById("gameServer").value.trim();
+        if (!validateGameUid() || !validateGameServer()) return;
+
+        cekIdBtn.disabled = true;
+        cekIdBtn.textContent = 'Mengecek…';
+        cekIdResult.classList.remove('hidden');
+        setCekIdMessage('Menghubungi server…', 'neutral');
+        try {
+            const qs = new URLSearchParams({ game, game_uid: uid, game_server: server });
+            const res = await fetch('/api/validate-customer?' + qs.toString());
+            const json = await res.json();
+            if (!res.ok) {
+                setCekIdMessage('Tidak bisa mengecek ID otomatis. Lanjutkan saja, server tetap memvalidasi saat checkout.', 'neutral');
+                return;
+            }
+            const v = json.data || {};
+            if (!v.checked) {
+                setCekIdMessage('Game ini tidak bisa dicek otomatis. Lanjutkan saja, server tetap memvalidasi saat checkout.', 'neutral');
+            } else if (v.valid) {
+                setCekIdMessage(v.sn ? 'ID valid — ' + v.sn : 'ID valid', 'ok');
+            } else {
+                setCekIdMessage(v.message || 'UID atau server tidak valid', 'bad');
+            }
+        } catch (e) {
+            setCekIdMessage('Tidak bisa mengecek ID otomatis. Lanjutkan saja, server tetap memvalidasi saat checkout.', 'neutral');
+        } finally {
+            cekIdBtn.textContent = 'Cek ID';
+            updateCekIdButton();
+        }
+    }
+
+    cekIdBtn.addEventListener('click', cekId);
 
     gameSelect.addEventListener("change", async () => {
         const game = gameSelect.value;
         productSelect.innerHTML = '<option value="">Loading...</option>';
         productSelect.disabled = true;
+        resetCekId();
         if (serverRequiredGames.has(game)) {
             serverGroup.classList.remove("hidden");
             document.getElementById("uidHint").textContent = "Contoh UID: 123456789";
@@ -472,6 +552,7 @@
         }
         applyGameUidFieldMode(game);
         if (game) {
+            uidGuideText.textContent = uidGuideSteps[game] || "";
             uidGuide.classList.remove("hidden");
         } else {
             uidGuide.classList.add("hidden");
@@ -481,30 +562,181 @@
             productSelect.disabled = true;
             updateOrderPreview();
             updateSubmitButton();
+            updateCekIdButton();
             return;
         }
         await loadProductsForGame(game);
         updateOrderPreview();
         updateSubmitButton();
+        updateCekIdButton();
     });
+
+    // Saved accounts live in localStorage only — phone + UID never leave the
+    // device. Clear button exists because shared phones are normal here.
+    const SAVED_KEY = 'sagameda_accounts';
+    const SAVED_MAX_GAMES = 5;
+    const gameLabels = {
+        free_fire: 'Free Fire', mobile_legends: 'Mobile Legends', pubg_mobile: 'PUBG Mobile',
+        genshin_impact: 'Genshin Impact', honkai_star_rail: 'Honkai: Star Rail',
+        zenless_zone_zero: 'Zenless Zone Zero', honkai_impact_3: 'Honkai Impact 3',
+        pulsa: 'Pulsa', gopay: 'GoPay',
+    };
+
+    function readSaved() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(SAVED_KEY) || '{}');
+            if (!parsed || typeof parsed !== 'object') return { lastPhone: '', accounts: {} };
+            return { lastPhone: String(parsed.lastPhone || ''), accounts: parsed.accounts || {} };
+        } catch (e) {
+            return { lastPhone: '', accounts: {} };
+        }
+    }
+
+    function writeSaved(data) {
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify(data)); } catch (e) { /* storage full/blocked */ }
+    }
+
+    function saveAccount(game, uid, server, phone) {
+        if (!game || !uid) return;
+        const data = readSaved();
+        data.lastPhone = phone || data.lastPhone;
+        delete data.accounts[game];
+        data.accounts[game] = { uid, server: server || '', at: Date.now() };
+        const keys = Object.keys(data.accounts).sort((a, b) => (data.accounts[b].at || 0) - (data.accounts[a].at || 0));
+        while (keys.length > SAVED_MAX_GAMES) delete data.accounts[keys.pop()];
+        writeSaved(data);
+    }
+
+    function renderSavedAccounts() {
+        const wrap = document.getElementById('savedAccounts');
+        const list = document.getElementById('savedAccountsList');
+        const data = readSaved();
+        const games = Object.keys(data.accounts);
+        if (!games.length) {
+            wrap.classList.add('hidden');
+            list.innerHTML = '';
+            return;
+        }
+        wrap.classList.remove('hidden');
+        list.innerHTML = '';
+        games.forEach(game => {
+            const acc = data.accounts[game];
+            const chip = document.createElement('span');
+            chip.className = 'inline-flex items-center gap-1 bg-white/10 border border-white/10 rounded-full pl-3 pr-1 py-1 text-xs text-white/80';
+
+            const fill = document.createElement('button');
+            fill.type = 'button';
+            fill.className = 'hover:text-primary focus-ring';
+            fill.textContent = (gameLabels[game] || game) + ' · ' + acc.uid;
+            fill.addEventListener('click', () => applySavedAccount(game));
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'w-6 h-6 rounded-full hover:bg-white/10 text-white/50 hover:text-red-400 focus-ring';
+            remove.setAttribute('aria-label', 'Hapus akun ' + (gameLabels[game] || game));
+            remove.textContent = '×';
+            remove.addEventListener('click', () => {
+                const current = readSaved();
+                delete current.accounts[game];
+                writeSaved(current);
+                renderSavedAccounts();
+            });
+
+            chip.appendChild(fill);
+            chip.appendChild(remove);
+            list.appendChild(chip);
+        });
+    }
+
+    function fillTargetFields(game, acc) {
+        if (gameSelect.value !== game) return;
+        document.getElementById('gameUid').value = acc.uid || '';
+        if (!serverGroup.classList.contains('hidden')) {
+            document.getElementById('gameServer').value = acc.server || '';
+        }
+        const saved = readSaved();
+        if (saved.lastPhone) document.getElementById('phone').value = saved.lastPhone;
+        resetCekId();
+        updateOrderPreview();
+        updateSubmitButton();
+        updateCekIdButton();
+    }
+
+    function applySavedAccount(game) {
+        const acc = readSaved().accounts[game];
+        if (!acc) return;
+        if (gameSelect.value === game) {
+            fillTargetFields(game, acc);
+            return;
+        }
+        gameSelect.value = game;
+        gameSelect.dispatchEvent(new Event('change'));
+        const waitReady = setInterval(() => {
+            if (!productSelect.disabled) {
+                fillTargetFields(game, acc);
+                clearInterval(waitReady);
+            }
+        }, 100);
+        setTimeout(() => clearInterval(waitReady), 8000);
+    }
+
+    document.getElementById('clearSavedAccounts').addEventListener('click', () => {
+        try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* ignore */ }
+        renderSavedAccounts();
+        showToast('Data tersimpan dihapus', 'success');
+    });
+
+    renderSavedAccounts();
+    {
+        const saved = readSaved();
+        const phoneField = document.getElementById('phone');
+        if (saved.lastPhone && !phoneField.value) phoneField.value = saved.lastPhone;
+    }
 
     const params = new URLSearchParams(window.location.search);
     const preselectedGame = params.get("game");
     const preselectedProduct = params.get("product");
+    const preselectedUid = params.get("uid");
+    const preselectedServer = params.get("server");
+    const preselectedPhone = params.get("phone");
+
+    // "Beli lagi" deep link. UID/server/phone only ever apply when the game in
+    // the URL is the game we actually selected — never leak one game's UID
+    // into another game's field.
+    function applyPreselectedTarget() {
+        if (!preselectedGame || gameSelect.value !== preselectedGame) return;
+        if (preselectedUid) document.getElementById("gameUid").value = preselectedUid;
+        if (preselectedServer && !serverGroup.classList.contains('hidden')) {
+            document.getElementById("gameServer").value = preselectedServer;
+        }
+        if (preselectedPhone) document.getElementById("phone").value = preselectedPhone;
+        updateOrderPreview();
+        updateSubmitButton();
+        updateCekIdButton();
+    }
 
     if (preselectedGame) {
         gameSelect.value = preselectedGame;
-        const done = gameSelect.dispatchEvent(new Event("change"));
+        gameSelect.dispatchEvent(new Event("change"));
         // change handler awaits loadProductsForGame; wait for options instead of fixed delay
         if (preselectedProduct) {
             const waitOpts = setInterval(() => {
                 if (productSelect.querySelector(`option[value="${CSS.escape(preselectedProduct)}"]`)) {
                     productSelect.value = preselectedProduct;
                     productSelect.dispatchEvent(new Event("change"));
+                    applyPreselectedTarget();
                     clearInterval(waitOpts);
                 }
             }, 100);
             setTimeout(() => clearInterval(waitOpts), 8000);
+        } else {
+            const waitReady = setInterval(() => {
+                if (!productSelect.disabled) {
+                    applyPreselectedTarget();
+                    clearInterval(waitReady);
+                }
+            }, 100);
+            setTimeout(() => clearInterval(waitReady), 8000);
         }
     }
 
@@ -628,6 +860,8 @@
 
             if (orderData.order_id) {
                 orderSucceeded = true;
+                saveAccount(game, gameUid, gameServer, phone);
+                renderSavedAccounts();
                 result.classList.remove("hidden");
                 const orderNumber = escapeHtml(orderData.order_number || orderData.order_id);
                 const orderId = escapeHtml(orderData.order_id);
