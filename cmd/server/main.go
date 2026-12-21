@@ -282,6 +282,14 @@ func main() {
 
 	fs := http.FileServer(http.Dir("web/static"))
 	r.Handle("/static/*", http.StripPrefix("/static/", newStaticFileHandler(fs)))
+	// Served from root so the worker scope is "/" (a /static/sw.js would only
+	// control /static/).
+	r.Get("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		http.ServeFile(w, r, "web/static/sw.js")
+	})
 
 	r.NotFound(pages.NotFound)
 
@@ -819,7 +827,7 @@ var allowedStaticExts = map[string]bool{
 	".css": true, ".js": true, ".svg": true, ".ico": true,
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
 	".woff": true, ".woff2": true, ".ttf": true,
-	".txt": true, ".xml": true,
+	".txt": true, ".xml": true, ".webmanifest": true,
 }
 
 var staticCachePolicy = map[string]string{

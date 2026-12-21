@@ -896,6 +896,7 @@ func (h *AdminHandler) CreateReferralCode(w http.ResponseWriter, r *http.Request
 		MaxUses      int    `json:"max_uses"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		drainBody(r)
 		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("body", "invalid JSON"), middleware.GetRequestID(r.Context()))
 		return
 	}
@@ -982,6 +983,7 @@ func (h *AdminHandler) RedeemReferralPoints(w http.ResponseWriter, r *http.Reque
 		CouponCode string `json:"coupon_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		drainBody(r)
 		apperrors.WriteError(w, http.StatusBadRequest, apperrors.FieldError("body", "invalid JSON"), middleware.GetRequestID(r.Context()))
 		return
 	}

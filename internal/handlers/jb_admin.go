@@ -482,6 +482,7 @@ func (h *AdminHandler) JBDispute(w http.ResponseWriter, r *http.Request) {
 		Disputed bool `json:"disputed"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	drainBody(r)
 	status := constants.ListingDisputed
 	if !req.Disputed {
 		status = constants.ListingPaidHandover
